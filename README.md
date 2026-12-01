@@ -1,37 +1,41 @@
 # Benzo
 
-**The anti-[Amphetamine](https://apps.apple.com/us/app/amphetamine/id937984704?mt=12) for macOS.** Sleep settings in your menu bar.
+**Understand your Mac’s sleep and wake activity. Change power settings from the menu bar and restore the values you started with.**
 
 Benzo adjusts selected `pmset` sleep and wake settings. A configured value does not prove physical hibernation, USB power behavior or battery savings on a particular Mac.
 
 ## Current behavior
 
-The published **v0.4.0** release keeps Sleep Now disabled. The **0.5.0 development
-source** restores immediate sleep and the 5/15/30/60-minute countdown after settings
-are applied. Existing power access needs one explicit update to add sleep authority;
-apply and restore continue to work with the earlier tool. See the
-[sleep and timer follow-up](docs/sleep-timer.md) for behavior and validation scope.
+- **Published v0.4.0** supports manual apply and restore, Diagnostics and a manual
+  update check. Sleep Now is disabled in this release.
+- **0.5.0 development source** adds Sleep Now and a cancelable 5/15/30/60-minute
+  countdown for a verified active session. Diagnostics adds the Last Sleep and
+  Last Change recap, live sleep activity and updated USB reporting. An installed
+  v0.4.0 power command still supports
+  apply and restore. An explicit power-access update adds sleep authority. Fresh
+  0.5.0 setup includes that authority. See the [sleep and timer scope](docs/sleep-timer.md),
+  [live sleep observations](docs/live-sleep-assertions.md) and
+  [USB reporting](docs/diagnostics-readback.md) for validation details.
 
 The current source implements a manual apply-and-restore workflow. Choices are
 editable only when no unresolved session or recovery evidence exists. Apply
 captures the reported per-profile originals before writing exact selected
 settings; applying freezes the selection. Switching Off, choosing **Restore
-Settings**, or quitting attempts to restore those captured values. This restores
-your previous settings rather than macOS factory defaults. Sleep Now and its timer
-remain disabled in v0.4.0. A successful settings readback confirms reported configuration only;
-it does not prove physical sleep, hibernation, USB power behavior or battery
-savings.
+Settings**, or quitting attempts to restore those captured values. If everything
+already matches the selected values, Benzo stays Off because there is nothing to
+restore.
 
 If a setting changes unexpectedly, recovery offers Keep Current, Restore
 Recorded Original Anyway, or Defer while retaining the evidence. A same-boot
 uncertain command blocks further writes even when a later read matches. A
-verified later boot permits read-only reconciliation, never automatic replay or
-restoration. If quit-time restoration fails, the app offers Retry, Stay Open or
-Quit Anyway; Quit Anyway preserves recovery evidence. Legacy flat backups cannot
-prove per-profile originals. Their recovery and any old permission-rule
-retirement require administrator-assisted review outside the app; the app does
-not install or remove that rule. Account-free setup, apply/restore, apply/quit and
-relaunch were checked on an Apple silicon Mac Mini with macOS 26.1 using source
+verified later boot permits reconciliation of the evidence without issuing a new
+power command to change settings or request sleep. If quit-time restoration fails,
+the app offers Retry, Stay Open or Quit Anyway. Quit Anyway preserves recovery
+evidence. Legacy flat backups cannot prove per-profile originals. Their recovery
+and any old permission-rule retirement require administrator-assisted review
+outside the app. Benzo leaves the old rule in place. Account-free setup,
+apply/restore, apply/quit and relaunch were checked on an Apple silicon Mac Mini
+with macOS 26.1 using source
 `09ce88f` (0.3.0 build 1). That evidence does not cover the final v0.4.0 package or
 every native acceptance case; see the [acceptance record](docs/account-free-acceptance.md),
 [remediation plan](documentation/planning/tech_debt/benzo-remediation_2026-11-02/00_TECH_DEBT.md)
@@ -64,10 +68,11 @@ This is a per-app decision; keep Gatekeeper enabled and preserve quarantine.
 See [Apple’s opening guidance](https://support.apple.com/en-us/102445). Signing
 and notarization are optional distribution improvements, separate from power setup.
 
-**Homebrew** (personal tap):
-```
-brew tap chrisrogers37/benzo
-brew install --cask benzo
+**Homebrew** can use the cask in this repository via an [explicit tap URL](https://docs.brew.sh/Taps).
+
+```sh
+brew tap chrisrogers37/benzo https://github.com/chrisrogers37/benzo
+brew install --cask chrisrogers37/benzo/benzo
 ```
 
 ## What it does
@@ -95,12 +100,14 @@ what Benzo stores on your Mac and what the website does.
 - **Manual settings** — choose available settings before applying; selections freeze for the session
 - **Captured originals** — Off, Restore Settings and quit attempt to restore the exact pre-Benzo values recorded per profile
 - **Conflict recovery** — Keep Current, Restore Recorded Original Anyway, or Defer retains explicit recovery choices
-- **Sleep Now and countdown** — available in 0.5.0 development after applying settings and updating power access; disabled in the published v0.4.0 release
-- **Diagnostics** — Option-click the menubar icon for existing sleep sessions, wake reasons, USB devices and settings observations; these do not prove recovery or hardware behavior
+- **Sleep Now and countdown** — the 0.5.0 preview requires an active, verified settings session and sleep-capable power access. A countdown can be canceled and never rearms on restart.
+- **Diagnostics** — use the Diagnostics button or Option-click the menu bar icon to inspect reported sleep sessions, wake reasons, USB devices and current settings. Diagnostics is available before power setup. The 0.5.0 preview also shows active sleep assertions from apps and system services while Diagnostics is visible. These observations have no effect on power settings or Sleep Now.
+- **Sleep and settings recap** — Last Sleep shows the latest macOS-reported interval and flags missing or independent wake evidence. Last Change shows the recorded values for the latest Benzo settings session, alongside a saved sleep-request outcome for that session when available. A recorded value describes the session evidence. Current Settings shows the separate macOS readback.
 - **Account-specific setup** — the command checks the setup account's UID and persistent local account identity; another account cannot inherit access by reusing a user ID
-- **Manual update check** — Check for Updates contacts GitHub only when requested;
-  View Release opens the verified release page. There is no automatic downloader
-  or installer, and results clear when the popover closes.
+- **Manual update check** — Check for Updates validates stable release metadata from
+  the fixed GitHub repository. View Release opens that release’s page for manual
+  installation. The check does not download or verify the DMG, and results clear
+  when the popover closes.
 
 ### Recovery and removal
 
@@ -211,8 +218,8 @@ remaining user-involved checks. No packaging command publishes a release.
 
 ## Landing page
 
-[benzo.work](https://benzo.work/) — built with React/Vite, includes an interactive
-demo of the current native interface. Demo readings are fictional.
+[benzo.work](https://benzo.work/) — built with React/Vite, with an interactive
+preview of the development interface. Demo readings and power actions are simulated.
 
 Use Node 24 LTS (24.15.0 or newer in the 24.x line); `.nvmrc` pins the version used
 in CI. With nvm installed, run `nvm install` and `nvm use` first.
@@ -249,9 +256,9 @@ separate `security` workflow retains npm audit and Gitleaks. The connected Verce
 Git integration can deploy previews on branch pushes and the site on main;
 inspect and authorize deployment before push.
 
-The accepted delivery order is 03 → 01 → 04 → conditional 02 in the
-[remediation plan](documentation/planning/tech_debt/benzo-remediation_2026-11-02/00_TECH_DEBT.md).
-Older reorientation plans and their run log remain historical safety references.
+The [project mission](PROJECT_MISSION.md) describes where Benzo is headed. The
+[remediation plan](documentation/planning/tech_debt/benzo-remediation_2026-11-02/00_TECH_DEBT.md)
+and older reorientation plans record past decisions and recovery safety contracts.
 
 ## License
 

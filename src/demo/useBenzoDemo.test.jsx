@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import NativeAppDemo from '../landing/NativeAppDemo'
-import { benzoDemoReducer as reduce, canSleep, initialDemoState, maximumSleepTickGap, useBenzoDemo } from './useBenzoDemo'
+import { benzoDemoReducer as reduce, canSleep, initialDemoState, maximumSleepTickGap, projectLastChange, useBenzoDemo } from './useBenzoDemo'
 
 afterEach(cleanup)
 const arm = (state = initialDemoState(), minutes = 5, now = 0) => reduce(state, { type: 'scheduleSleep', minutes, now })
@@ -35,6 +35,27 @@ function Demo({ time }) {
 const click = name => fireEvent.click(screen.getByRole('button', { name, exact: true }))
 
 describe('sleep observations in the active demo', () => {
+  it('invalidates a sleep history load across Back, close, and a new Diagnostics visit', () => {
+    let state = reduce(initialDemoState(), { type: 'diagnostics' })
+    const load = state => ({ type: 'sleepHistoryLoaded', generation: state.sleepHistoryGeneration })
+    state = reduce(state, load(state))
+    expect(state.sleepData.value.sessions).toEqual([])
+    state = reduce(state, { type: 'refreshSleepHistory' })
+    const obsolete = load(state)
+    expect(reduce(state, { type: 'refreshSleepHistory' })).toBe(state)
+    state = reduce(state, { type: 'back' })
+    expect(state.sleepData.status).toBe('idle')
+    expect(reduce(state, obsolete)).toBe(state)
+    state = reduce(state, { type: 'diagnostics' })
+    expect(reduce(state, obsolete)).toBe(state)
+    state = reduce(state, load(state))
+    expect(state.sleepData.value.lastWake.type).toBe('darkWake')
+    state = reduce(state, { type: 'pill' })
+    expect(state.sleepData).toEqual({ status: 'idle' })
+    const reset = reduce(state, { type: 'firstLaunch' })
+    expect(reset.sleepData.value.sessions).toEqual([])
+  })
+
   it('owns reads only during Diagnostics and leaves power admission unchanged', async () => {
     vi.useFakeTimers()
     const value = { processes: [], kernelSummary: 'No kernel assertions reported', kernelDetails: [], sleepPreventers: [] }
@@ -73,6 +94,35 @@ describe('sleep observations in the active demo', () => {
     await act(async () => click('Refresh sleep activity'))
     click('Back')
     expect(screen.queryByRole('heading', { name: 'Keeping Your Mac Awake' })).toBeNull()
+  })
+})
+
+describe('settings session evidence in the active demo', () => {
+  it('uses the new pending admission in place of earlier success and clears evidence on reset and first launch', () => {
+    const pending = reduce(initialDemoState(), { type: 'sleep' })
+    const oldCompletion = { type: 'sleepRequestSettled', generation: pending.sleepRequestGeneration, outcome: 'sent' }
+    const sent = reduce(pending, oldCompletion)
+    expect(projectLastChange(sent).request).toBe('sent')
+    const retry = reduce(sent, { type: 'sleep' })
+    expect(projectLastChange(retry).request).toBe('pending')
+    expect(reduce(retry, oldCompletion)).toBe(retry)
+    const unknown = reduce(retry, { type: 'sleepRequestSettled', generation: retry.sleepRequestGeneration })
+    expect(projectLastChange(unknown).request).toBe('unknown')
+    for (const type of ['reset', 'firstLaunch']) {
+      const restarted = reduce(retry, { type })
+      expect(projectLastChange(restarted).request).toBeFalsy()
+      expect(reduce(restarted, oldCompletion)).toBe(restarted)
+    }
+  })
+
+  it('retains a closed no-op session and withholds rows from progress or incomplete evidence', () => {
+    let state = { ...initialDemoState(false), currentValues: { powernap: '0', womp: '0', tcpkeepalive: '1' } }
+    state = reduce(state, { type: 'active' })
+    expect(projectLastChange(state)).toMatchObject({ status: 'Applying settings…', rows: [] })
+    state = reduce(state, { type: 'applySucceeded' })
+    expect(projectLastChange(state)).toMatchObject({ status: 'No recorded changes', closedAt: expect.any(String), rows: [] })
+    const incomplete = { ...state, settingsEvidence: { ...state.settingsEvidence, cells: { womp: { original: '1', recorded: null } } } }
+    expect(projectLastChange(incomplete)).toMatchObject({ status: 'Review required', rows: [] })
   })
 })
 
@@ -186,7 +236,7 @@ describe('sleep admission and countdown reducer', () => {
     const queued = reduce(pending, { type: 'quit' })
     expect(queued.quitPending).toBe(true)
     expect(queued.phase).toBe('activeVerified')
-    const finished = reduce(queued, { type: 'sleepRequestSettled', generation: queued.sleepRequestGeneration })
+    const finished = reduce(queued, { type: 'sleepRequestSettled', generation: queued.sleepRequestGeneration, outcome: 'sent' })
     expect(finished.sleepMessage).toBe('Sleep request sent.')
     expect(finished.sleepRequestInFlight).toBe(false)
     expect(finished.phase).toBe('restoring')

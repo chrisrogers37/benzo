@@ -42,7 +42,7 @@ This file provides project-specific guidance for Claude Code. Update this file w
 
 ## Project Overview
 
-**Benzo** is a macOS menubar sleep-configuration utility. Applying a pmset value is not proof of physical hibernation or USB power behavior. The landing page is React/Vite on Vercel. The Sleep Now/timer follow-up is specified in `docs/sleep-timer.md`. The prior recovery scope and execution order live in `documentation/planning/tech_debt/benzo-remediation_2026-11-02/00_TECH_DEBT.md`: 03 → 01 → 04 → conditional 02. Earlier reorientation documents remain safety references, not authority to restore removed features.
+**Benzo** is a macOS menu bar utility for sleep and wake diagnostics and reversible power settings. The landing page is React/Vite on Vercel. See [PROJECT_MISSION.md](PROJECT_MISSION.md) for the proposed direction and [AGENTS.md](AGENTS.md) for contributor boundaries. The [remediation plan](documentation/planning/tech_debt/benzo-remediation_2026-11-02/00_TECH_DEBT.md) records the historical execution order and recovery contracts. The [sleep and timer follow-up](docs/sleep-timer.md) defines the current scope for sleep requests.
 
 **Version**: 0.5.0 development (published release: 0.4.0)
 
@@ -58,6 +58,8 @@ Benzo/Benzo/                     — Swift macOS menubar app
 │   ├── PMSetState.swift         — flat diagnostic parser and strict profile capture
 │   ├── ControlState.swift       — checking, off, applying, verified, restoring, recovery
 │   ├── RecoveryJournal.swift    — per-profile captured originals and operation evidence
+│   ├── SettingsSessionSummary.swift — read-only recap of the latest settings session
+│   ├── SleepIntent.swift        — durable evidence for a dispatched sleep request
 │   ├── OriginalSettingsBackup.swift — legacy flat-backup decoder
 │   ├── SleepSession.swift       — sleep/wake event with duration, battery delta, wake reason
 │   ├── SleepAssertions.swift    — strict pmset assertion observation and classification
@@ -70,23 +72,26 @@ Benzo/Benzo/                     — Swift macOS menubar app
 │   ├── CommandToolIdentity.swift — installed tool checks and local UID/GeneratedUID
 │   ├── CommandRunner.swift      — bounded process transport and owned-fixture tests
 │   ├── OperationCoordinator.swift — serialized apply, restore, conflict and admission
+│   ├── SleepCountdown.swift     — app-lifetime countdown and cancellation
 │   ├── DurableJournal.swift    — checked account-local recovery evidence and lock
 │   ├── ExecutionFenceStore.swift — persistent potentially-executed request fence
 │   ├── BootIdentityProvider.swift — validated kernel boot identity
 │   ├── PermissionObservation.swift — metadata-only legacy-rule evidence, never readiness
+│   ├── ReleaseChecker.swift     — explicit update check using GitHub release metadata
 │   ├── BackupService.swift      — legacy flat-backup decoding only
-│   └── DiagnosticService.swift  — bounded injected reads; parses logs/USB and observes settings
+│   └── DiagnosticService.swift  — bounded injected reads for logs, USB, assertions and settings
 ├── ViewModels/
 │   ├── BenzoViewModel.swift     — frozen selection, control/recovery state and diagnostics
 │   └── SleepAssertionsViewModel.swift — visible-only, memory-only sleep activity refresh
 ├── Views/
-│   ├── PopoverContentView.swift — main layout, switches between setup/normal/diagnostic views
+│   ├── PopoverContentView.swift — main layout with access to Diagnostics and power setup
 │   ├── MasterToggleView.swift   — truthful control/recovery state and gated toggle
 │   ├── SleepNowButton.swift     — split sleep action, timer presets and cancelable countdown
 │   ├── SettingRowView.swift     — individual setting checkbox row
 │   ├── FooterView.swift         — launch at login, version, Restore Settings, quit
 │   ├── SetupView.swift          — explicit power access setup, repair, removal and readiness
-│   └── DiagnosticView.swift     — ⌥-click view: sleep sessions, wake reason, USB, observed settings
+│   ├── DiagnosticView.swift     — reported sleep sessions, wake reasons, USB and current settings
+│   └── SleepAssertionsPanel.swift — live sleep observations and assertion details
 └── Theme/
     └── BenzoTheme.swift         — colors (accent: #d4749c)
 
@@ -110,15 +115,15 @@ Casks/benzo.rb                   — Homebrew cask formula
 - **Mockup sync**: Any UI or behavioral change to the native app must also be reflected in `src/landing/NativeAppDemo.jsx`, `src/demo/useBenzoDemo.js` and `src/design/appPresentation.js`. `BenzoLanding` owns the single state. Preserve historical `BenzoHybrid`/`BenzoMockup` sources, reducer and tests.
 - **Draft fidelity**: Marketing redesigns must preserve the native UI and interactive controls in `src/landing/NativeAppDemo.jsx`; keep demo navigation/disclosures outside the app panel. Verify against current Swift source, and reserve pixel-parity claims for comparison with an approved native screenshot.
 - **Core web design**: Import redesigned page/demo presentation from `src/design/`. Keep one `useBenzoDemo` state in `BenzoLanding` for panel and page theme; never mirror the master switch in a second state. Marketing copy and native UI copy have separate owners inside the module. See `src/design/README.md`.
-- **Recovery scope**: Manual apply captures immutable originals per reported profile and freezes selections. A setting is unavailable if any required key is absent from a reported profile. Off, Restore Settings and quit attempt to restore the exact captured pre-Benzo values; Restore Settings returns captured values, not Apple's factory reset. The separate `docs/sleep-timer.md` follow-up adds Sleep Now and an app-lifetime countdown only after verified active settings and a sleep-capable grant. No timer rearm, hidden activation or blocker termination is permitted. Readback establishes reported settings only; it cannot prove physical sleep, hibernation or USB behavior. Conflicts offer Keep Current, Restore Recorded Original Anyway or Defer. Same-boot execution uncertainty blocks further writes even if reads match; a verified later boot permits read-only reconciliation, never replay or automatic restore. Legacy flat originals remain untrusted for profile mapping; legacy recovery and rule retirement require administrator-assisted steps outside the app.
+- **Recovery scope**: Manual apply captures immutable originals per reported profile and freezes selections. A setting is unavailable if any required key is absent from a reported profile. Off, Restore Settings and quit attempt to restore the exact captured pre-Benzo values. The [sleep and timer follow-up](docs/sleep-timer.md) requires verified active settings and a sleep-capable grant for Sleep Now and the app-lifetime countdown. Countdown scheduling stays in memory. Dispatched requests have separate durable intent and execution evidence. No timer rearm, hidden activation or blocker termination is permitted. Configuration readback, request completion and physical outcomes each require their own evidence. Conflicts offer Keep Current, Restore Recorded Original Anyway or Defer. Same-boot execution uncertainty blocks further writes even if reads match. A verified later boot can allow reconciliation of evidence without making new power-setting writes or sleep requests. Legacy recovery and rule retirement require administrator-assisted steps outside the app. Flat backups cannot establish profile identity.
 - **Power authorization**: The current account-free command architecture supersedes the old daemon amendment `08_helper-authorization.md`. `Contents/MacOS/BenzoCommand` is embedded in the app. Explicit Set Up Power Access installs it at `/Library/PrivilegedHelperTools/com.chrisrogers37.benzo-command` and creates only its exact digest-bound rule at `/private/etc/sudoers.d/benzo-command`. One administrator prompt names the initiating Mac account; the account is bound by UID plus GeneratedUID. Programs in that account can invoke the same finite commands. No daemon, XPC connection, custom signed role, Developer ID, paid Apple account or background-service approval is required. The tool accepts no client-supplied paths, shell, argv or environment. Root-owned authority/revisions/fences in `/private/var/db/com.benzo.command` supplement the GUI recovery journal; lost replies never permit replay. Normal On, Off, quit, startup and readiness checks never request elevation. App updates accept a compatible installed protocol without replacing the tool or comparing it to the new bundled hash. Repair/update is explicit, requires resolved settings and requests administrator approval. Preserve old daemon/flat-backup evidence; never silently migrate ownership or erase records.
-- **Removal**: Explicit Remove Power Access requires resolved Off and no unresolved execution. It revokes only the exact recognized command rule and removes the installed binary, retaining the account grant and recovery records. It is not restoration, reset or account transfer. Failure retains evidence; no automatic repair or elevation follows.
+- **Removal**: Explicit Remove Power Access requires resolved Off and no unresolved execution. It revokes the exact recognized command rule and removes the installed binary, retaining account ownership and recovery records. Failure retains evidence for explicit follow-up.
 - **Updates**: Check for Updates performs one bounded, ephemeral GitHub metadata
   request after a user action. Release navigation uses the fixed repository and
   validated numeric version; no automatic download, polling or installation.
   Cancel requests and clear results on popover close/navigation. The canonical
   public DMG remains `Benzo-<version>.dmg` for the checker and Homebrew cask.
-- **Not App Store**: Benzo requires root access for pmset, incompatible with App Store sandboxing.
+- **Privilege boundary**: Diagnostics and recovery reads run without elevation. Power-setting changes and sleep requests use the one-shot root command. Benzo distributes outside the Mac App Store.
 
 ---
 
@@ -127,19 +132,17 @@ Casks/benzo.rb                   — Homebrew cask formula
 1. Make changes
 2. Compile Debug and Release with full Xcode; CI must run unhosted `BenzoCoreTests`. Command Line Tools-only checks are not XCTest. Native acceptance on this host is limited to the user's scoped task authorization.
 3. Use Node 24 from `.nvmrc`; run `npm ci`, `npm test`, `npm run build`, and authorized browser checks with `npm run dev`.
-4. Before declaring a PR ready: verify both app configurations, core tests, site tests/build and browser parity; record blocked checks explicitly. The owner authorized reviewed merges of the ordered recovery fixes on November 3.
+4. Before declaring a PR ready, verify both app configurations, core tests, site tests/build and browser parity. Record blocked checks explicitly.
 
 PRs run web/native build and test checks (`.github/workflows/build.yml`) plus `npm audit --audit-level=moderate` and Gitleaks (`.github/workflows/security.yml`). All required checks and independent review must pass before merge.
 
-This Mac Mini is an always-on fleet host. The November 15 account-free task included explicit setup and selected-setting apply/restore, apply/quit and relaunch acceptance. The owner then authorized the v0.4.0 release with Sleep Now disabled; Sleep Now and its timer are separate follow-up work. Do not perform sleep/reboot tests or new privileged acceptance while the owner is AFK. Do not change unrelated permissions, login items or fleet processes. Core tests use injected dependencies; the bounded runner fixture never proves live authorization or hardware outcomes. Full-Xcode CI, the recorded native acceptance and final-package validation are separate evidence. See `docs/account-free-acceptance.md` for the tested source and remaining cases. Branch pushes, associated Vercel previews, reviewed merges and this release are authorized; routine delivery steps need no repeated permission. Do not push main directly or treat CI completion as new release authorization.
+This Mac Mini is an always-on fleet host. Follow [AGENTS.md](AGENTS.md#host-safety-and-delivery) for task authorization, host safety and delivery. Keep source, CI, packaging, installed behavior and physical results distinct. See the [account-free acceptance record](docs/account-free-acceptance.md) for the tested flow and the cases still awaiting native acceptance. Use a branch for changes to main.
 
 ## Commands Reference
 
-```sh
-# Native app
-xcodebuild -project Benzo/Benzo.xcodeproj -scheme Benzo -configuration Debug build    # Debug build
-xcodebuild -project Benzo/Benzo.xcodeproj -scheme Benzo -configuration Release build  # Release build
+Use the [README’s native build and XCTest commands](README.md#build-from-source) for a task-owned derived-data directory and builds with signing disabled.
 
+```sh
 # Landing page
 npm ci               # Exact lockfile install on Node 24 (.nvmrc)
 npm test             # Vitest / React Testing Library / jsdom
@@ -169,7 +172,6 @@ npm run build        # Production build
 - Don't change native app UI without updating the landing page mockup
 - Don't use `womp` for USB wake — it's Wake-on-LAN (network wake) only
 - Do not infer physical USB power behavior or hibernation from a pmset value; use declared hardware/OS evidence.
-- Don't forget the brief window between `pmset sleepnow` and full hibernation where USB devices could still wake the Mac
 
 ## Project-Specific Patterns
 
@@ -177,7 +179,6 @@ npm run build        # Production build
 
 - `womp` = Wake-on-LAN (network wake), NOT physical USB device wake. Labeled "Disable Network Wake" in the app.
 - Do not promise USB wake prevention or zero power drain from `hibernatemode 25`; supported hardware/OS behavior must be observed separately.
-- Between `pmset sleepnow` and full hibernation, there's a brief window where the Mac is in normal sleep and USB devices could still wake it.
 - Existing releases installed a legacy rule at `/etc/sudoers.d/benzo`. The command app only observes that old rule at `/private/etc/sudoers.d/benzo`; presence never proves authorization or safe scope. Its new installer owns only `/private/etc/sudoers.d/benzo-command`. Preserve legacy rule, old daemon/root state and recovery evidence until prior restoration and explicit retirement; never treat the new grant as a migration.
 
 ### Distribution
