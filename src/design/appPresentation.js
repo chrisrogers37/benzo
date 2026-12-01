@@ -97,8 +97,25 @@ export const appPresentation = {
       kernelExplanation: 'Kernel reports are separate from app sleep-prevention assertions.',
     },
     name: 'Benzo diagnostics', title: 'Diagnostics', back: 'Back',
-    sessions: 'Recent Sleep Sessions', wakeReason: 'Last Wake Reason', usb: 'Connected USB Devices', settings: 'Current Settings',
+    sessions: 'Recent Sleep Sessions', usb: 'Connected USB Devices', settings: 'Current Settings',
     loading: 'Loading...', sleepFailure: 'Could not read sleep history', sleepEmpty: 'No sleep sessions reported',
+    lastSleep: {
+      title: 'Last Sleep', refresh: 'Refresh', refreshLabel: 'Refresh sleep history',
+      errors: { unsupportedFormat: 'Sleep history format is unsupported', malformedFormat: 'Could not interpret sleep history', incompleteCapture: 'Sleep history was incomplete' },
+      sleepReported: 'Sleep reported', wakeReported: 'Wake reported', lastWake: 'Last reported wake',
+      wakeMissing: 'No wake reported', wakeUnpaired: 'Wake not paired in this report', sleepUnpaired: 'Sleep not paired in this report',
+      earlierPair: 'Paired with an earlier sleep in this report',
+      reason: 'macOS wake reason', reasonMissing: 'Wake reason not reported',
+      wakeType: { wake: 'Wake', darkWake: 'DarkWake (maintenance wake)' },
+    },
+    lastChange: {
+      title: 'Last Change',
+      phase: { checking: 'Checking settings session…', applying: 'Applying settings…', restoring: 'Restoring settings…', recoveryRequired: 'Review required' },
+      active: 'Last verified', closed: 'Session closed', none: 'No settings session recorded',
+      empty: 'No recorded changes', match: 'Recorded values match originals', differences: 'Recorded differences',
+      original: 'Original', recorded: 'Last recorded', missing: 'Not recorded',
+      request: 'Sleep request', requestOutcome: { pending: 'Pending', sent: 'Sent', failed: 'Failed', notRun: 'Not run', unknown: 'Unknown' },
+    },
     usbFailure: 'Could not read USB devices', usbEmpty: 'No USB devices reported', settingsFailure: 'Could not read settings',
     usbErrors: { unsupportedFormat: 'USB reporting is unavailable on this Mac', malformedFormat: 'Could not interpret the USB report', incompleteCapture: 'The USB report was incomplete' },
     usbPowerNote: 'Reported requirements or allocations, not measured power use.',
@@ -126,7 +143,14 @@ export function usbPowerDetail(power) {
 
 // Active demo fixtures are separate from the frozen historical mockup below.
 export const diagnosticReadings = {
-  sleep: { sessions: [], lastWakeReason: null },
+  sleep: { sessions: [], lastWake: null },
+  exampleSleep: {
+    sessions: [
+      { id: 'latest', sleep: 'Nov 4, 2026 at 11:30 PM' },
+      { id: 'earlier', sleep: 'Nov 3, 2026 at 11:30 PM', wake: 'Nov 4, 2026 at 7:15 AM', dur: '7h 45m', wakeReason: 'EC.LidOpen' },
+    ],
+    lastWake: { time: 'Nov 5, 2026 at 2:08 AM', type: 'darkWake', reason: 'RTC', pairedSessionId: null },
+  },
   usbDevices: [
     { name: 'USB audio interface', power: { kind: 'allocatedPower', value: '2.5 W (500 mA)' } },
     { name: 'USB keyboard', power: { kind: 'requiredCurrent', value: '100' } },

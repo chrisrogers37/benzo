@@ -42,8 +42,10 @@ struct DiagnosticService {
     /// Supports timestamped pmset Sleep/Wake records and known non-event domains.
     /// Headers or arbitrary text alone cannot establish that no events were reported.
     static func parseSleepLog(_ log: String) -> Result<SleepReadPayload, DiagnosticReadError> {
-        var sleepEvents: [(date: Date, battery: Int?)] = []
-        var wakeEvents: [(date: Date, battery: Int?, reason: String?)] = []
+        var sessions: [SleepSession] = []
+        var candidate: Int?
+        var previousDate: Date?
+        var lastWake: ReportedWake?
         var recognizedRecord = false
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -55,14 +57,17 @@ struct DiagnosticService {
             let parts = trimmed.split(maxSplits: 3, whereSeparator: { $0.isWhitespace })
             let body = parts.count == 4 ? String(parts[3]) : ""
             let domain = body.split(whereSeparator: { $0.isWhitespace }).first.map(String.init)
-            let sleepCandidate = trimmed.contains("Entering Sleep") || trimmed.contains("\tSleep\t") || domain == "Sleep"
-            let wakeCandidate = trimmed.contains("Wake from") || trimmed.contains("\tWake\t") || (domain == "Wake" && !body.hasPrefix("Wake Requests")) || domain == "DarkWake"
+            let sleepCandidate = domain == "Sleep"
+            let wakeCandidate = domain == "DarkWake" || (domain == "Wake" && !body.hasPrefix("Wake Requests"))
             let knownOtherDomain = ["Assertions", "Kernel", "PM", "Wake", "Notification", "Start", "Summary"].contains(domain ?? "")
-            guard sleepCandidate || wakeCandidate || knownOtherDomain else { continue }
+            let looksLikeEvent = ["Entering Sleep", "Wake from", "\tSleep\t", "\tWake\t", "\tDarkWake\t"]
+                .contains(where: { trimmed.contains($0) })
+            guard sleepCandidate || wakeCandidate || knownOtherDomain || looksLikeEvent else { continue }
             guard parts.count == 4,
                   let date = formatter.date(from: parts.prefix(3).joined(separator: " ")) else {
                 return .failure(.malformedFormat)
             }
+            guard sleepCandidate || wakeCandidate || knownOtherDomain else { return .failure(.unsupportedFormat) }
             // A recognized event domain still needs the supported event message. Never
             // discard a malformed candidate and present the remaining sessions as complete.
             if sleepCandidate && !trimmed.contains("Entering Sleep state") {
@@ -72,6 +77,9 @@ struct DiagnosticService {
                 return .failure(.unsupportedFormat)
             }
             recognizedRecord = true
+            if let previousDate, date < previousDate { candidate = nil }
+            previousDate = date
+
             var battery: Int?
             if let range = trimmed.range(of: "Charge:") {
                 let charge = trimmed[range.upperBound...].drop(while: { $0.isWhitespace })
@@ -83,27 +91,24 @@ struct DiagnosticService {
                 battery = value
             }
             if sleepCandidate {
-                sleepEvents.append((date, battery))
+                if sessions.count == 5 { sessions.removeFirst() }
+                sessions.append(SleepSession(sleepTime: date, batteryAtSleep: battery, wake: nil))
+                candidate = sessions.indices.last
             } else if wakeCandidate {
-                wakeEvents.append((date, battery, extractWakeReason(from: trimmed)))
+                let kind: ReportedWake.Kind = domain == "DarkWake" ? .darkWake : .fullWake
+                let reason = extractWakeReason(from: body)
+                let pairedIndex = candidate.flatMap { index in
+                    kind == .fullWake && date > sessions[index].sleepTime ? index : nil
+                }
+                let wake = ReportedWake(date: date, kind: kind, reason: reason,
+                                        battery: battery, pairedSleepID: pairedIndex.map { sessions[$0].id })
+                if let pairedIndex { sessions[pairedIndex].wake = wake }
+                if kind == .fullWake { candidate = nil }
+                lastWake = wake
             }
         }
         guard recognizedRecord else { return .failure(.unsupportedFormat) }
-        sleepEvents.sort { $0.date < $1.date }
-        wakeEvents.sort { $0.date < $1.date }
-        let lastWakeReason = wakeEvents.last?.reason
-        var sessions: [SleepSession] = []
-        var wakeIndex = 0
-        for sleep in sleepEvents {
-            while wakeIndex < wakeEvents.count && wakeEvents[wakeIndex].date <= sleep.date { wakeIndex += 1 }
-            let wake = wakeIndex < wakeEvents.count ? wakeEvents[wakeIndex] : nil
-            sessions.append(SleepSession(
-                sleepTime: sleep.date, wakeTime: wake?.date,
-                batteryAtSleep: sleep.battery, batteryAtWake: wake?.battery, wakeReason: wake?.reason
-            ))
-            if wake != nil { wakeIndex += 1 }
-        }
-        return .success(SleepReadPayload(sessions: Array(sessions.suffix(5).reversed()), lastWakeReason: lastWakeReason))
+        return .success(SleepReadPayload(sessions: Array(sessions.reversed()), lastWake: lastWake))
     }
 
     static func parseUSBReportFormat(_ listing: String) -> Result<USBReportFormat, DiagnosticReadError> {
@@ -155,8 +160,13 @@ struct DiagnosticService {
 
     private static func extractWakeReason(from line: String) -> String? {
         guard let range = line.range(of: "due to ") else { return nil }
-        let reason = line[range.upperBound...].prefix(while: { $0 != "\t" }).trimmingCharacters(in: .whitespaces)
-        return reason.isEmpty ? nil : reason
+        var reason = line[range.upperBound...].prefix(while: { $0 != "\t" })
+        // pmset can append power-source and battery metadata to the wake message.
+        for delimiter in [": Using ", " - Using ", " Using ", " Charge:"] {
+            if let end = reason.range(of: delimiter) { reason = reason[..<end.lowerBound] }
+        }
+        let token = reason.trimmingCharacters(in: .whitespaces)
+        return token.isEmpty ? nil : token
     }
 
     private static func collectUSBDevices(from node: [String: Any], format: USBReportFormat,

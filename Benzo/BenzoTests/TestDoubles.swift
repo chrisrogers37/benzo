@@ -170,7 +170,7 @@ final class FakeDependencies {
     var terminationCalls = 0
     var mainQueue: [@MainActor () -> Void] = []
     var backgroundQueue: [() async -> Void] = []
-    var sleepResult: Result<SleepReadPayload, DiagnosticReadError> = .success(SleepReadPayload(sessions: [], lastWakeReason: nil))
+    var sleepResult: Result<SleepReadPayload, DiagnosticReadError> = .success(SleepReadPayload(sessions: [], lastWake: nil))
     var usbResult: Result<[USBDevice], DiagnosticReadError> = .success([])
     var settingsResult: Result<[ObservedSetting], DiagnosticReadError> = .success([])
     private(set) var coordinator: OperationCoordinator!

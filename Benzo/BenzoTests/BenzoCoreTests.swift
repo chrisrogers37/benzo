@@ -957,7 +957,7 @@ final class BenzoCoreTests: XCTestCase {
         2026-11-02 12:01:00 -0500 Wake Requests [process=fixture request=Maintenance]
         """).get()
         XCTAssertTrue(data.sessions.isEmpty)
-        XCTAssertNil(data.lastWakeReason)
+        XCTAssertNil(data.lastWake)
         for log in ["", "unrecognized log format", "Time stamp Domain Message", """
         2026-11-02 12:00:00 -0500 Assertions PID 42 Created UserIsActive
         malformed timestamp Sleep Entering Sleep state
@@ -974,6 +974,14 @@ final class BenzoCoreTests: XCTestCase {
         """] {
             guard case .failure = DiagnosticService.parseSleepLog(log) else { return XCTFail("Unrecognized or malformed sleep capture must be unavailable") }
         }
+        let mixedDomains = """
+        2026-11-02 12:00:00 -0500 Sleep Entering Sleep state
+        2026-11-02 12:01:00 -0500 SleepEvent Entering Sleep state
+        2026-11-02 12:02:00 -0500 Wake Wake from Normal Sleep
+        """
+        guard case .failure(.unsupportedFormat) = DiagnosticService.parseSleepLog(mixedDomains) else {
+            return XCTFail("An unfamiliar sleep event must not let a later wake pair across it")
+        }
     }
 
     func testSleepLogPreservesMissingBatteryAndWakeReason() throws {
@@ -988,7 +996,7 @@ final class BenzoCoreTests: XCTestCase {
         XCTAssertNil(session.batteryAtWake)
         XCTAssertNil(session.batteryDelta)
         XCTAssertNil(session.wakeReason)
-        XCTAssertNil(data.lastWakeReason)
+        XCTAssertNil(data.lastWake?.reason)
         let tabData = try DiagnosticService.parseSleepLog("""
         2026-11-02 12:00:00 -0500\tSleep\tEntering Sleep state
         2026-11-02 13:30:00 -0500\tWake\tWake from Normal Sleep
@@ -997,7 +1005,7 @@ final class BenzoCoreTests: XCTestCase {
         XCTAssertEqual(tabData.sessions.first?.duration, 90 * 60)
     }
 
-    func testSleepLogCapsFiveRecentSessionsAndSpecificUserActivityReason() throws {
+    func testSleepLogCapsFiveRecentSessionsAndRetainsExactWakeReason() throws {
         let log = (1...6).map { day in
             "2026-11-0\(day) 12:00:00 -0500 Sleep Entering Sleep state Charge:80%\n2026-11-0\(day) 13:00:00 -0500 Wake Wake from Normal Sleep due to UserActivity\tCharge:79%"
         }.joined(separator: "\n")
@@ -1005,9 +1013,81 @@ final class BenzoCoreTests: XCTestCase {
         XCTAssertEqual(data.sessions.count, 5)
         XCTAssertTrue(data.sessions[0].sleepTime > data.sessions[1].sleepTime)
         XCTAssertEqual(data.sessions.first?.batteryDelta, -1)
-        XCTAssertEqual(data.lastWakeReason, "UserActivity")
-        XCTAssertEqual(data.sessions.first?.humanWakeReason, "User Activity")
-        XCTAssertEqual(SleepSession.humanReadableReason("User"), "Power Button")
+        XCTAssertEqual(data.lastWake?.reason, "UserActivity")
+        XCTAssertEqual(data.sessions.first?.wakeReason, "UserActivity")
+    }
+
+    func testSleepLogPairsOnlyNearestSleepAndRetainsNewerIndependentWake() throws {
+        let data = try DiagnosticService.parseSleepLog("""
+        2026-11-02 22:00:00 -0500 Sleep Entering Sleep state
+        2026-11-02 23:00:00 -0500 Sleep Entering Sleep state
+        2026-11-03 00:30:00 -0500 Wake Wake from Normal Sleep due to RTC
+        2026-11-03 01:00:00 -0500 Wake Wake from Normal Sleep due to XHC1: Using AC (Charge:82%)
+        """).get()
+        XCTAssertEqual(data.sessions.count, 2)
+        XCTAssertEqual(data.sessions.first?.duration, 90 * 60)
+        XCTAssertEqual(data.sessions.first?.wakeReason, "RTC")
+        XCTAssertNil(data.sessions.last?.wake)
+        let latestWake = try XCTUnwrap(data.lastWake)
+        XCTAssertEqual(latestWake.reason, "XHC1")
+        XCTAssertEqual(latestWake.kind, .fullWake)
+        XCTAssertEqual(latestWake.battery, 82)
+        XCTAssertEqual(latestWake.date.timeIntervalSince(try XCTUnwrap(data.sessions.first?.wakeTime)), 30 * 60)
+        XCTAssertNil(latestWake.pairedSleepID)
+    }
+
+    func testSleepLogRetainsWakeOnlyAndNeverPairsDarkWake() throws {
+        let maintenance = "2026-11-03 00:10:00 -0500 DarkWake DarkWake from Normal Sleep due to EC.DarkPME"
+        let wakeOnly = try DiagnosticService.parseSleepLog(maintenance).get()
+        XCTAssertTrue(wakeOnly.sessions.isEmpty)
+        XCTAssertEqual(wakeOnly.lastWake?.kind, .darkWake)
+        XCTAssertEqual(wakeOnly.lastWake?.reason, "EC.DarkPME")
+        XCTAssertNil(wakeOnly.lastWake?.pairedSleepID)
+
+        let sleep = "2026-11-02 23:00:00 -0500 Sleep Entering Sleep state"
+        let withoutFullWake = try DiagnosticService.parseSleepLog([sleep, maintenance].joined(separator: "\n")).get()
+        XCTAssertNil(withoutFullWake.sessions.first?.wake)
+        XCTAssertEqual(withoutFullWake.lastWake?.kind, .darkWake)
+
+        let data = try DiagnosticService.parseSleepLog("""
+        \(sleep)
+        \(maintenance)
+        2026-11-03 01:00:00 -0500 Wake Wake from Normal Sleep due to User
+        """).get()
+        XCTAssertEqual(data.sessions.first?.duration, 2 * 3600)
+        XCTAssertEqual(data.sessions.first?.wakeReason, "User")
+        XCTAssertEqual(data.lastWake?.kind, .fullWake)
+        XCTAssertEqual(data.lastWake?.pairedSleepID, data.sessions.first?.id)
+    }
+
+    func testSleepLogConsumesEqualTimeCandidateAndRejectsPairingAcrossClockRollback() throws {
+        let equal = try DiagnosticService.parseSleepLog("""
+        2026-11-02 12:00:00 -0500 Sleep Entering Sleep state
+        2026-11-02 10:00:00 -07:00 Wake Wake from Normal Sleep due to RTC
+        """).get()
+        let equalWake = try XCTUnwrap(equal.lastWake)
+        XCTAssertEqual(equal.sessions.first?.sleepTime, equalWake.date)
+        XCTAssertNil(equal.sessions.first?.wake)
+        XCTAssertNil(equalWake.pairedSleepID)
+        let later = "2026-11-02 10:30:00 -0700 Wake Wake from Normal Sleep due to XHC"
+        let consumed = try DiagnosticService.parseSleepLog("""
+        2026-11-02 12:00:00 -0500 Sleep Entering Sleep state
+        2026-11-02 10:00:00 -0700 Wake Wake from Normal Sleep due to RTC
+        \(later)
+        """).get()
+        XCTAssertNil(consumed.sessions.first?.wake)
+        XCTAssertEqual(consumed.lastWake?.reason, "XHC")
+
+        let rollback = try DiagnosticService.parseSleepLog("""
+        2026-11-02 12:00:00 -0500 Sleep Entering Sleep state
+        2026-11-02 09:55:00 -0700 DarkWake DarkWake from Normal Sleep
+        \(later)
+        2026-11-02 10:31:00 -0700 Sleep Entering Sleep state
+        2026-11-02 12:32:00 -0500 Wake Wake from Normal Sleep
+        """).get()
+        XCTAssertEqual(rollback.sessions.count, 2)
+        XCTAssertNil(rollback.sessions.last?.wake)
+        XCTAssertEqual(rollback.sessions.first?.duration, 60)
     }
 
     func testObservedSettingPresentationPreservesMissingAndUnknownValues() {
@@ -1073,16 +1153,24 @@ final class BenzoCoreTests: XCTestCase {
         XCTAssertFalse(viewModel.isLoadingDiagnostics)
     }
 
-    func testNewRefreshClearsPriorDataAndRejectsObsoletePublicationIncludingLoading() async {
+    func testClosingDiagnosticsRejectsObsoleteResultsAcrossVisits() async {
         let harness = FakeDependencies()
-        harness.sleepResult = .success(SleepReadPayload(sessions: [], lastWakeReason: "Old reason"))
+        harness.sleepResult = .success(SleepReadPayload(sessions: [], lastWake: nil))
         harness.usbResult = .success([USBDevice(name: "Old USB")])
         harness.settingsResult = .success([ObservedSetting(key: "hibernatemode", actualValue: "25")])
         let viewModel = harness.makeViewModel()
+        viewModel.showDiagnostics = true
         viewModel.loadDiagnostics()
         await harness.runBackgroundQueue()
         let obsolete = harness.mainQueue
         harness.mainQueue = []
+
+        viewModel.showDiagnostics = false
+        obsolete.forEach { $0() }
+        guard case .idle = viewModel.sleepData else { return XCTFail("A closed visit must clear sleep history") }
+        XCTAssertFalse(viewModel.isLoadingDiagnostics)
+
+        viewModel.showDiagnostics = true
         viewModel.loadDiagnostics()
         obsolete.forEach { $0() }
         XCTAssertTrue(viewModel.sleepData.isLoading)
@@ -1100,10 +1188,38 @@ final class BenzoCoreTests: XCTestCase {
         guard case .success(let settings) = viewModel.observedSettings else { return XCTFail("Expected new settings") }
         XCTAssertEqual(settings.first?.actualValue, "3")
         XCTAssertFalse(viewModel.isLoadingDiagnostics)
+    }
+
+    func testRefreshReadsOnlySleepHistoryAndRejectsObsoleteSameVisitResult() async {
+        let harness = FakeDependencies()
+        let viewModel = harness.makeViewModel()
         viewModel.loadDiagnostics()
+        viewModel.loadDiagnostics()
+        viewModel.refreshSleepHistory()
+        XCTAssertEqual(harness.backgroundQueue.count, 3)
+        await harness.runBackgroundQueue()
+        let obsolete = harness.mainQueue.first
+        harness.runMainQueue()
+
+        harness.sleepResult = .failure(.unsupportedFormat)
+        viewModel.refreshSleepHistory()
+        viewModel.refreshSleepHistory()
+        XCTAssertEqual(harness.backgroundQueue.count, 1)
         XCTAssertTrue(viewModel.sleepData.isLoading)
-        XCTAssertTrue(viewModel.usbDevices.isLoading)
-        XCTAssertTrue(viewModel.observedSettings.isLoading)
+        obsolete?()
+        XCTAssertTrue(viewModel.sleepData.isLoading)
+        await harness.runBackgroundQueue()
+        harness.runMainQueue()
+        obsolete?()
+        guard case .failure(.unsupportedFormat) = viewModel.sleepData else {
+            return XCTFail("Obsolete read overwrote refreshed sleep data")
+        }
+        XCTAssertEqual(harness.diagnosticCalls, 4)
+        XCTAssertTrue(harness.transport.writes.isEmpty)
+
+        viewModel.closeDiagnostics()
+        viewModel.refreshSleepHistory()
+        XCTAssertTrue(harness.backgroundQueue.isEmpty)
     }
 
     func testObservedValuesDoNotFollowPreferencesOrActiveState() async {

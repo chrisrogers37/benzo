@@ -235,6 +235,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         guard let button = statusItem.button else { return }
         NSApplication.shared.activate(ignoringOtherApps: true)
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        if viewModel.showDiagnostics && !viewModel.showHelperSetup {
+            viewModel.loadDiagnostics()
+        }
         sleepAssertions.setDiagnosticsVisible(viewModel.showDiagnostics && !viewModel.showHelperSetup)
         sleepAssertions.setPopoverVisible(!terminationPending)
         popover.contentViewController?.view.window?.makeKey()
@@ -246,6 +249,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func closePopover() {
         updateViewModel.cancelCheck()
+        viewModel.closeDiagnostics()
         sleepAssertions.setPopoverVisible(false)
         popover.performClose(nil)
         if let monitor = eventMonitor {
@@ -256,6 +260,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func popoverDidClose(_ notification: Notification) {
         updateViewModel.cancelCheck()
+        viewModel.closeDiagnostics()
         sleepAssertions.setPopoverVisible(false)
     }
 }

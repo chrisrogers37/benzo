@@ -18,6 +18,15 @@ final class OperationCoordinator {
     var onChange: (() -> Void)?
     private(set) var sleepMessage: String?
     private var sleepIntent: SleepIntent?
+    // Track the latest attempt seen in this process, including an admission
+    // that has not yet written an intent and supersedes an older saved result.
+    private struct ReportedSleep {
+        let sessionID: UUID
+        var request: PowerSleepRequest?
+        var verifiedTerminal: PowerSleepReceipt?
+        var outcome: SettingsSessionSummary.Request
+    }
+    private var reportedSleep: ReportedSleep?
     private var sleepAdmissionActive = false
     private var sleepTerminalCommitFailed = false
     private var sleepAcknowledgementPending = false
@@ -26,6 +35,36 @@ final class OperationCoordinator {
     var canAdmitSleep: Bool {
         state.isActive && hasSession && conflicts.isEmpty && !executionUncertain && !admitted &&
             !quitRequested && !acknowledgementPending && !sleepRequestInFlight
+    }
+
+    var settingsSessionSummary: SettingsSessionSummary {
+        let request = reportedSleep.flatMap { report -> SettingsSessionSummary.Request? in
+            guard report.sessionID == journal?.sessionID,
+                  !admitted || sleepAdmissionActive else { return nil }
+            return sleepAdmissionActive ? .pending : report.outcome
+        }
+        let settings = {
+            self.journal?.cells.map {
+                SettingsSessionSummary.Setting(cell: $0.cell, original: $0.original, recorded: $0.observed)
+            } ?? []
+        }
+        switch state {
+        case .checking: return .init(phase: .checking, sleepRequest: request)
+        case .applying: return .init(phase: .applying, sleepRequest: request)
+        case .restoring: return .init(phase: .restoring, sleepRequest: request)
+        case .recoveryRequired: return .init(phase: .needsReview, sleepRequest: request)
+        case .activeVerified(let date):
+            guard !admitted || sleepAdmissionActive else { return .init(phase: .checking, sleepRequest: request) }
+            return .init(phase: .active, date: date, settings: settings(), sleepRequest: request)
+        case .off:
+            guard !admitted || sleepAdmissionActive else { return .init(phase: .checking, sleepRequest: request) }
+            guard let journal else { return .init(phase: .none) }
+            guard let closed = journal.resolvedAt,
+                  journal.cells.allSatisfy({ !$0.owned && $0.observed != nil }) else {
+                return .init(phase: .needsReview, sleepRequest: request)
+            }
+            return .init(phase: .resolved, date: closed, settings: settings(), sleepRequest: request)
+        }
     }
 
     private let store: any RecoveryStoring
@@ -143,6 +182,7 @@ final class OperationCoordinator {
     func resolveConflict(_ cell: ManagedCell, choice: ConflictChoice) async {
         guard begin() else { return }
         defer { end() }
+        onChange?()
         do {
             try await reconcileAdmitted()
             guard !executionUncertain, conflicts.contains(where: { $0.cell == cell }),
@@ -175,6 +215,7 @@ final class OperationCoordinator {
     func requestSleep(isStillEligible: () -> Bool) async {
         guard canAdmitSleep, isStillEligible(), let sessionID = activeSessionID, begin() else { return }
         sleepAdmissionActive = true
+        reportedSleep = ReportedSleep(sessionID: sessionID, outcome: .notRun)
         sleepMessage = nil
         onChange?()
         defer { sleepAdmissionActive = false; end() }
@@ -204,6 +245,8 @@ final class OperationCoordinator {
             }
             let intent = SleepIntent(uid: uid, hostID: hostID, sessionID: sessionID, request: request)
             sleepIntent = intent
+            reportedSleep?.request = request
+            reportedSleep?.outcome = .unknown
             executionUncertain = true
             try store.commitSleepIntent(intent)
             sleepMessage = "The sleep request is pending. It cannot be recalled after sending."
@@ -225,10 +268,28 @@ final class OperationCoordinator {
     private func reconcileSleepAdmitted() async throws {
         let loaded = try store.loadSleepIntent()
         if let loaded { sleepIntent = loaded }
+        // Only this checked load can supply a recap, even when recovery
+        // legitimately falls back to an in-memory intent to settle execution.
+        var canReport = false
+        defer {
+            if canReport, let intent = sleepIntent {
+                recordSleepOutcome(intent)
+            }
+        }
         guard let intent = sleepIntent else { return }
         try intent.validate(uid: uid, hostID: hostID)
+        let freshLoad = loaded.map { saved in
+            guard let report = reportedSleep, report.sessionID == saved.sessionID else { return true }
+            guard report.request == saved.request else { return false }
+            guard let verified = report.verifiedTerminal else { return true }
+            return saved.acknowledged && saved.terminal == verified
+        } ?? false
+        if freshLoad, journal?.sessionID == intent.sessionID, reportedSleep?.sessionID != intent.sessionID {
+            reportedSleep = ReportedSleep(sessionID: intent.sessionID, request: intent.request, outcome: .unknown)
+        }
         if intent.acknowledged, !sleepAcknowledgementPending, !sleepTerminalCommitFailed {
             sleepMessage = intent.terminal?.message
+            canReport = freshLoad
             return
         }
         guard journal?.sessionID == intent.sessionID else {
@@ -237,6 +298,7 @@ final class OperationCoordinator {
         if intent.terminal != nil, !sleepTerminalCommitFailed {
             executionUncertain = false
             try await acknowledgeSleep(intent)
+            canReport = freshLoad
             return
         }
         executionUncertain = true
@@ -245,6 +307,20 @@ final class OperationCoordinator {
             throw invalid(sleepMessage!)
         }
         try await persistSleepTerminal(receipt, intent: intent)
+        canReport = freshLoad
+    }
+
+    private func recordSleepOutcome(_ intent: SleepIntent) {
+        guard let journal, journal.sessionID == intent.sessionID,
+              let terminal = intent.terminal, intent.acknowledged else { return }
+        let outcome: SettingsSessionSummary.Request
+        switch terminal.outcome {
+        case .completed(let status): outcome = status == 0 ? .sent : .failed
+        case .notExecuted: outcome = .notRun
+        case .intent, .childStoppedOutcomeUnknown, .reconciledAfterBoot: outcome = .unknown
+        }
+        reportedSleep = ReportedSleep(sessionID: intent.sessionID, request: intent.request,
+                                      verifiedTerminal: terminal, outcome: outcome)
     }
 
     private func persistSleepTerminal(_ receipt: PowerSleepReceipt, intent: SleepIntent) async throws {
@@ -327,7 +403,10 @@ final class OperationCoordinator {
     }
 
     private func publish(_ value: ControlState) { state = value; onChange?() }
-    private func fail(_ error: Error) { publish(.recoveryRequired(error.localizedDescription)) }
+    private func fail(_ error: Error) {
+        if reportedSleep?.request != nil { reportedSleep?.outcome = .unknown }
+        publish(.recoveryRequired(error.localizedDescription))
+    }
     private func invalid(_ message: String) -> RecoveryEvidenceError { .invalid(message) }
 
     private func currentBoot() throws -> String {
@@ -369,6 +448,7 @@ final class OperationCoordinator {
     /// Never dispatches mutations. A later boot permits observations and releases
     /// already-original cells; it does not replay an interrupted request.
     private func reconcileAdmitted() async throws {
+        if reportedSleep?.request != nil { reportedSleep?.outcome = .unknown }
         try store.acquireLock()
         var receiptPending = false
         let loaded: RecoveryJournal?

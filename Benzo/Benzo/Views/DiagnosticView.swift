@@ -23,8 +23,9 @@ struct DiagnosticView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     SleepAssertionsPanel(model: sleepAssertions)
+                    lastSleepPanel
+                    lastChangePanel
                     sleepSessionsPanel
-                    wakeReasonPanel
                     usbDevicesPanel
                     observedSettingsPanel
                 }
@@ -140,15 +141,112 @@ struct DiagnosticView: View {
         }
     }
 
-    // MARK: - Sleep Sessions
+    // MARK: - Sleep and settings recap
+
+    private var lastSleepPanel: some View {
+        panelContainer(title: "Last Sleep", trailing: {
+            Button("Refresh", action: viewModel.refreshSleepHistory)
+                .controlSize(.small)
+                .accessibilityLabel("Refresh sleep history")
+                .disabled(viewModel.sleepData.isLoading)
+        }) {
+            switch viewModel.sleepData {
+            case .idle, .loading:
+                loadingRow
+            case .failure(let error):
+                emptyRow(sleepFailureMessage(error))
+            case .success(let data):
+                if let session = data.sessions.first {
+                    sleepSessionRow(session)
+                } else {
+                    emptyRow("No sleep sessions reported")
+                }
+
+                if let wake = data.lastWake {
+                    if wake.pairedSleepID == nil || wake.pairedSleepID != data.sessions.first?.id {
+                        independentWakeRow(wake)
+                    }
+                } else {
+                    emptyRow("No wake reported")
+                }
+            }
+        }
+    }
+
+    private func independentWakeRow(_ wake: ReportedWake) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text("Last reported wake").fontWeight(.medium)
+            Text("\(wake.kind == .darkWake ? "DarkWake (maintenance wake)" : "Wake") · \(formatDate(wake.date))")
+            Text(wakeReasonText(wake))
+            if wake.pairedSleepID == nil {
+                Text("Sleep not paired in this report")
+            } else {
+                Text("Paired with an earlier sleep in this report")
+            }
+        }
+        .font(.system(size: 11))
+        .foregroundColor(BenzoTheme.text)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+    }
+
+    private var lastChangePanel: some View {
+        let summary = viewModel.settingsSessionSummary
+        return panelContainer(title: "Last Change") {
+            switch summary.phase {
+            case .checking: emptyRow("Checking settings session…")
+            case .applying: emptyRow("Applying settings…")
+            case .restoring: emptyRow("Restoring settings…")
+            case .none: emptyRow("No settings session recorded")
+            case .active:
+                emptyRow(summary.date.map { "Last verified: \(formatDate($0))" } ?? "Last verified")
+            case .resolved:
+                if let date = summary.date { emptyRow("Session closed: \(formatDate(date))") }
+                if summary.settings.isEmpty {
+                    emptyRow("No recorded changes")
+                } else if summary.settings.allSatisfy({ $0.recorded == $0.original }) {
+                    emptyRow("Recorded values match originals")
+                } else {
+                    emptyRow("Recorded differences")
+                }
+            case .needsReview: emptyRow("Review required")
+            }
+            ForEach(summary.settings) { item in
+                VStack(alignment: .leading, spacing: 3) {
+                    let name = ObservedSetting(key: item.cell.key.rawValue, actualValue: nil).displayName
+                    Text("\(item.cell.profile.title) · \(name)")
+                        .fontWeight(.medium)
+                        .foregroundColor(BenzoTheme.text)
+                    Text("Original: \(item.original) · Last recorded: \(item.recorded.map(String.init) ?? "Not recorded")")
+                        .foregroundColor(BenzoTheme.textMuted)
+                }
+                .font(.system(size: 11))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 6)
+            }
+            if let request = summary.sleepRequest {
+                switch request {
+                case .pending: emptyRow("Sleep request: Pending")
+                case .sent: emptyRow("Sleep request: Sent")
+                case .failed: emptyRow("Sleep request: Failed")
+                case .notRun: emptyRow("Sleep request: Not run")
+                case .unknown: emptyRow("Sleep request: Unknown")
+                }
+            }
+        }
+    }
 
     private var sleepSessionsPanel: some View {
         panelContainer(title: "Recent Sleep Sessions") {
             switch viewModel.sleepData {
             case .idle, .loading:
                 loadingRow
-            case .failure:
-                emptyRow("Could not read sleep history")
+            case .failure(let error):
+                emptyRow(sleepFailureMessage(error))
             case .success(let data):
                 if data.sessions.isEmpty {
                     emptyRow("No sleep sessions reported")
@@ -161,67 +259,41 @@ struct DiagnosticView: View {
 
     private func sleepSessionRow(_ session: SleepSession) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 0) {
-                Text(formatDate(session.sleepTime))
-                    .font(.system(size: 11, weight: .medium))
-                if let wake = session.wakeTime {
-                    Text(" → ")
-                        .font(.system(size: 11))
-                        .foregroundColor(BenzoTheme.textFaint)
-                    Text(formatTime(wake))
-                        .font(.system(size: 11, weight: .medium))
-                }
-                Spacer()
+            Text("Sleep reported: \(formatDate(session.sleepTime))")
+                .fontWeight(.medium)
+                .foregroundColor(BenzoTheme.text)
+            if let wake = session.wake {
+                Text("Wake reported: \(formatDate(wake.date))")
+                    .fontWeight(.medium)
+                    .foregroundColor(BenzoTheme.text)
+                if let duration = session.formattedDuration { Text(duration) }
+                Text(wakeReasonText(wake))
+            } else {
+                Text("Wake not paired in this report")
             }
-            .foregroundColor(BenzoTheme.text)
-
-            Text(session.formattedDuration)
-                .font(.system(size: 11))
-                .foregroundColor(BenzoTheme.textMuted)
-
-            if let s = session.batteryAtSleep, let w = session.batteryAtWake {
-                let delta = session.batteryDelta ?? 0
-                Text("\(s)% → \(w)% (\(delta > 0 ? "+" : "")\(delta)%)")
+            if let sleep = session.batteryAtSleep, let wake = session.batteryAtWake, let delta = session.batteryDelta {
+                Text("\(sleep)% → \(wake)% (\(delta > 0 ? "+" : "")\(delta)%)")
                     .font(.system(size: 11, design: .monospaced))
-                    .foregroundColor(delta == 0 ? BenzoTheme.positiveText : BenzoTheme.textMuted)
-            }
-
-            if session.wakeReason != nil {
-                Text(session.humanWakeReason)
-                    .font(.system(size: 11))
-                    .foregroundColor(BenzoTheme.textMuted)
             }
         }
+        .font(.system(size: 11))
+        .foregroundColor(BenzoTheme.textMuted)
         .fixedSize(horizontal: false, vertical: true)
         .accessibilityElement(children: .combine)
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
     }
 
-    // MARK: - Wake Reason
+    private func wakeReasonText(_ wake: ReportedWake) -> String {
+        wake.reason.map { "macOS wake reason: \($0)" } ?? "Wake reason not reported"
+    }
 
-    private var wakeReasonPanel: some View {
-        panelContainer(title: "Last Wake Reason") {
-            switch viewModel.sleepData {
-            case .idle, .loading:
-                loadingRow
-            case .failure:
-                emptyRow("Could not read sleep history")
-            case .success(let data):
-                HStack {
-                    let reason = data.lastWakeReason.map(SleepSession.humanReadableReason) ?? "Unknown"
-                    Image(systemName: wakeReasonIcon(reason))
-                        .font(.system(size: 11))
-                        .foregroundColor(BenzoTheme.accent)
-                        .frame(width: 16)
-                    Text(reason)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(BenzoTheme.text)
-                    Spacer()
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-            }
+    private func sleepFailureMessage(_ error: DiagnosticReadError) -> String {
+        switch error {
+        case .unsupportedFormat: return "Sleep history format is unsupported"
+        case .malformedFormat: return "Could not interpret sleep history"
+        case .incompleteCapture: return "Sleep history was incomplete"
+        case .commandFailed: return "Could not read sleep history"
         }
     }
 
@@ -307,14 +379,24 @@ struct DiagnosticView: View {
     // MARK: - Helpers
 
     private func panelContainer<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
+        panelContainer(title: title, trailing: { EmptyView() }, content: content)
+    }
+
+    private func panelContainer<Trailing: View, Content: View>(
+        title: String, @ViewBuilder trailing: () -> Trailing, @ViewBuilder content: () -> Content
+    ) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(BenzoTheme.text)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 6)
+            HStack {
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(BenzoTheme.text)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                trailing()
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .padding(.bottom, 6)
 
             content()
         }
@@ -361,22 +443,6 @@ struct DiagnosticView: View {
         let formatter = DateFormatter()
         formatter.dateFormat = "MMM d, h:mm a"
         return formatter.string(from: date)
-    }
-
-    private func formatTime(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "h:mm a"
-        return formatter.string(from: date)
-    }
-
-    private func wakeReasonIcon(_ reason: String) -> String {
-        if reason.contains("Lid") { return "laptopcomputer" }
-        if reason.contains("Power Button") { return "power" }
-        if reason.contains("USB") { return "cable.connector" }
-        if reason.contains("Network") || reason.contains("WoL") { return "network" }
-        if reason.contains("Scheduled") { return "alarm" }
-        if reason.contains("Notification") { return "bell" }
-        return "questionmark.circle"
     }
 }
 

@@ -13,6 +13,135 @@ final class SleepAppTests: XCTestCase {
         return (harness, viewModel)
     }
 
+    func testSleepRecapHidesPreviousOutcomeDuringEvidenceRefresh() async {
+        let (harness, viewModel) = await activeHarness()
+        await harness.coordinator.requestSleep { true }
+        XCTAssertEqual(viewModel.settingsSessionSummary.sleepRequest, .sent)
+
+        harness.store.sleepIntent = nil
+        var checkedDuringRead = false
+        harness.transport.beforeCapture = {
+            checkedDuringRead = true
+            XCTAssertNil(viewModel.settingsSessionSummary.sleepRequest)
+        }
+        await harness.coordinator.reconcile()
+        XCTAssertTrue(checkedDuringRead)
+        XCTAssertNotEqual(viewModel.settingsSessionSummary.sleepRequest, .sent)
+    }
+
+    func testSettingsRecapShowsActiveAndClosedNetworkWakeObservations() async {
+        let harness = FakeDependencies()
+        _ = harness.makeViewModel()
+        let coordinator = harness.coordinator!
+        XCTAssertEqual(coordinator.settingsSessionSummary, .init(phase: .checking))
+        await coordinator.reconcile()
+        XCTAssertEqual(coordinator.settingsSessionSummary, .init(phase: .none))
+
+        await coordinator.apply(settings: [.disableNetworkWake])
+        let active = coordinator.settingsSessionSummary
+        let networkWake = ManagedCell(profile: .ac, key: .womp)
+        XCTAssertEqual(active.phase, .active)
+        XCTAssertNotNil(active.date)
+        XCTAssertEqual(active.settings, [.init(cell: networkWake, original: 1, recorded: 0)])
+
+        await coordinator.restore()
+        let closed = coordinator.settingsSessionSummary
+        XCTAssertEqual(closed.phase, .resolved)
+        XCTAssertEqual(closed.date, harness.store.receipt?.resolvedAt)
+        XCTAssertEqual(closed.settings, [.init(cell: networkWake, original: 1, recorded: 1)])
+
+        harness.transport.values["womp"] = 0
+        await coordinator.reconcile()
+        XCTAssertEqual(coordinator.settingsSessionSummary, closed)
+
+        await coordinator.apply(settings: [.disableNetworkWake])
+        XCTAssertEqual(coordinator.settingsSessionSummary.phase, .resolved)
+        XCTAssertTrue(coordinator.settingsSessionSummary.settings.isEmpty)
+    }
+
+    func testSettingsRecapUsesRecordedKeepCurrentAlongsideRestoredCells() async {
+        let harness = FakeDependencies()
+        _ = harness.makeViewModel()
+        let coordinator = harness.coordinator!
+        await coordinator.apply(settings: [.hibernateMode, .disableNetworkWake])
+        harness.transport.values["hibernatemode"] = 0
+        await coordinator.reconcile()
+        XCTAssertEqual(coordinator.settingsSessionSummary, .init(phase: .needsReview))
+
+        let hibernate = ManagedCell(profile: .ac, key: .hibernatemode)
+        await coordinator.resolveConflict(hibernate, choice: .keepCurrent)
+        harness.transport.values["hibernatemode"] = 3
+        await coordinator.restore()
+        let closed = coordinator.settingsSessionSummary
+        XCTAssertEqual(closed.phase, .resolved)
+        XCTAssertEqual(closed.settings.first { $0.cell == hibernate },
+                       .init(cell: hibernate, original: 3, recorded: 0))
+        XCTAssertEqual(closed.settings.first { $0.cell.key == .womp }?.recorded, 1)
+
+        harness.store.journal?.cells[0].observed = nil
+        await coordinator.reconcile()
+        XCTAssertEqual(coordinator.settingsSessionSummary, .init(phase: .needsReview))
+    }
+
+    func testSettingsRecapShowsLatestSleepAttemptAcrossRetryAndRelaunch() async {
+        let (harness, _) = await activeHarness()
+        let coordinator = harness.coordinator!
+        await coordinator.requestSleep { true }
+        XCTAssertEqual(coordinator.settingsSessionSummary.sleepRequest, .sent)
+        let oldSuccess = harness.store.sleepIntent
+
+        harness.transport.beforePrepareSleep = {
+            XCTAssertEqual(coordinator.settingsSessionSummary.sleepRequest, .pending)
+        }
+        harness.transport.sleepOutcome = .completed(exitStatus: 1)
+        await coordinator.requestSleep { true }
+        XCTAssertEqual(coordinator.settingsSessionSummary.sleepRequest, .failed)
+        let latest = harness.store.sleepIntent
+
+        harness.store.sleepIntent = oldSuccess
+        await coordinator.reconcile()
+        XCTAssertEqual(coordinator.settingsSessionSummary.sleepRequest, .unknown)
+        await coordinator.reconcile()
+        XCTAssertEqual(coordinator.settingsSessionSummary.sleepRequest, .unknown)
+
+        harness.store.sleepIntent = nil
+        await coordinator.reconcile()
+        XCTAssertEqual(coordinator.settingsSessionSummary.sleepRequest, .unknown)
+
+        harness.store.sleepIntent = latest
+        _ = harness.makeViewModel()
+        await harness.coordinator.reconcile()
+        XCTAssertEqual(harness.coordinator.settingsSessionSummary.sleepRequest, .failed)
+        await harness.coordinator.restore()
+        XCTAssertEqual(harness.coordinator.settingsSessionSummary.sleepRequest, .failed)
+        await harness.coordinator.apply(settings: [.disablePowerNap])
+        XCTAssertEqual(harness.coordinator.settingsSessionSummary.phase, .active)
+        XCTAssertNil(harness.coordinator.settingsSessionSummary.sleepRequest)
+    }
+
+    func testSleepRecapReportsNotRunAndHidesCorruptLoad() async {
+        let (harness, _) = await activeHarness()
+        let coordinator = harness.coordinator!
+        harness.transport.sleepOutcome = .notExecuted(reason: "The request expired.")
+        await coordinator.requestSleep { true }
+        XCTAssertEqual(coordinator.settingsSessionSummary.sleepRequest, .notRun)
+
+        harness.store.sleepIntent?.schema = 0
+        await coordinator.reconcile()
+        XCTAssertEqual(coordinator.settingsSessionSummary, .init(phase: .needsReview, sleepRequest: .unknown))
+    }
+
+    func testSleepRecapKeepsTerminalPersistenceFailureUnknown() async {
+        let (harness, _) = await activeHarness()
+        let coordinator = harness.coordinator!
+        harness.transport.beforeSendSleep = {
+            harness.store.sleepCommitError = RecoveryEvidenceError.invalid("Injected terminal persistence failure")
+        }
+        await coordinator.requestSleep { true }
+        XCTAssertEqual(coordinator.settingsSessionSummary, .init(phase: .needsReview, sleepRequest: .unknown))
+        XCTAssertEqual(harness.transport.sleepAcks, 0)
+    }
+
     func testAllPresetsFireOnceAndNeverPersistSchedulingState() {
         for minutes in SleepCountdown.presets {
             let scheduler = FakeSleepScheduler()
@@ -264,6 +393,11 @@ final class SleepAppTests: XCTestCase {
         XCTAssertEqual(harness.transport.writes, writes)
         XCTAssertNil(harness.store.receipt)
         XCTAssertEqual(harness.transport.sleepAcks, 0)
+
+        _ = harness.makeViewModel()
+        await harness.coordinator.reconcile()
+        XCTAssertEqual(harness.coordinator.settingsSessionSummary,
+                       .init(phase: .needsReview, sleepRequest: .unknown))
     }
 
     func testTerminalSavedBeforeAckAndLostAckBlocksSettingsUntilRetry() async {
@@ -277,6 +411,8 @@ final class SleepAppTests: XCTestCase {
         await viewModel.sleepTask?.value
         XCTAssertFalse(viewModel.executionUncertain)
         XCTAssertTrue(viewModel.sleepRequestInFlight)
+        XCTAssertEqual(harness.coordinator.settingsSessionSummary,
+                       .init(phase: .needsReview, sleepRequest: .unknown))
         let writes = harness.transport.writes
         await harness.coordinator.restore()
         XCTAssertEqual(harness.transport.writes, writes)
@@ -286,6 +422,7 @@ final class SleepAppTests: XCTestCase {
         XCTAssertEqual(viewModel.controlState, .off)
         XCTAssertEqual(harness.transport.sleepRequests.count, 1)
         XCTAssertEqual(harness.transport.sleepReconciliations, 0)
+        XCTAssertEqual(harness.coordinator.settingsSessionSummary.sleepRequest, .sent)
     }
 
     func testRelaunchConsumesSavedSleepReceiptWithoutReplaying() async {

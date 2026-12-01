@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { appPresentation as app, settingOptions, siteCopy, AppSymbol, MenuPill } from '../design'
-import { canSleep, sleepDisabledReason, sleepPresets } from '../demo/useBenzoDemo'
+import { canSleep, projectLastChange, sleepDisabledReason, sleepPresets } from '../demo/useBenzoDemo'
 import { presentObservedSetting, usbPowerDetail } from '../design/appPresentation'
 
 import SleepAssertionsPanel from './SleepAssertionsPanel'
@@ -11,16 +11,79 @@ function ReadStatus({ result, failure }) {
   return <div className="bn-session bn-faint">{result.status === 'failure' ? failure : app.diagnostics.loading}</div>
 }
 
-function Diagnostics({ onBack, backRef, sleepData, usbDevices, observedSettings, sleepAssertions }) {
+function sleepFailureMessage(error) {
+  return app.diagnostics.lastSleep.errors[error] ?? app.diagnostics.sleepFailure
+}
+
+function SleepLogEntry({ session }) {
+  const labels = app.diagnostics.lastSleep
+  return <div className="bn-session">
+    <div>{labels.sleepReported}: {session.sleep}</div>
+    <div>
+      {session.wake ? <>
+        <span>{labels.wakeReported}: {session.wake}</span>
+        {session.dur && <span>{session.dur}</span>}
+        <span>{session.wakeReason ? `${labels.reason}: ${session.wakeReason}` : labels.reasonMissing}</span>
+      </> : <span>{labels.wakeUnpaired}</span>}
+      {session.bat && <span className={`bn-mono${session.delta === '0%' ? ' bn-green' : ''}`}>{session.bat}{session.delta && ` (${session.delta})`}</span>}
+    </div>
+  </div>
+}
+
+function LastSleep({ sleepData, onRefresh }) {
+  const labels = app.diagnostics.lastSleep
+  const { status, value, error } = sleepData
+  const session = status === 'success' ? value.sessions[0] : null
+  const wake = status === 'success' ? value.lastWake : null
+  return <div className="bn-panel">
+    <div className="bn-recap-heading">
+      <h3>{labels.title}</h3>
+      <button aria-label={labels.refreshLabel} onClick={onRefresh} disabled={status === 'loading'}>{labels.refresh}</button>
+    </div>
+    {status === 'success' ? <>
+      {session ? <SleepLogEntry session={session} /> : <p className="bn-diagnostic-note">{app.diagnostics.sleepEmpty}</p>}
+      {!wake && <p className="bn-diagnostic-note">{labels.wakeMissing}</p>}
+      {wake && (wake.pairedSessionId == null || wake.pairedSessionId !== session?.id) && <div className="bn-session">
+        <div>{labels.lastWake}</div>
+        <div>
+          <span>{labels.wakeType[wake.type]} · {wake.time}</span>
+          <span>{wake.reason ? `${labels.reason}: ${wake.reason}` : labels.reasonMissing}</span>
+          <span>{wake.pairedSessionId == null ? labels.sleepUnpaired : labels.earlierPair}</span>
+        </div>
+      </div>}
+    </> : <ReadStatus result={sleepData} failure={sleepFailureMessage(error)} />}
+  </div>
+}
+
+function LastChange({ recap }) {
+  const labels = app.diagnostics.lastChange
+  return <div className="bn-panel">
+    <h3>{labels.title}</h3>
+    <div className="bn-session">
+      {recap.closedAt && <div>{labels.closed}: {recap.closedAt}</div>}
+      <div>{recap.status}{recap.verifiedAt && `: ${recap.verifiedAt}`}</div>
+    </div>
+    {recap.rows.map(({ key, original, recorded }) => <div className="bn-session" key={key}>
+      <div>AC Power · {presentObservedSetting({ key }).name}</div>
+      <div>{labels.original}: {original} · {labels.recorded}: {recorded}</div>
+    </div>)}
+    {recap.request && <p className="bn-diagnostic-note">{labels.request}: {labels.requestOutcome[recap.request]}</p>}
+  </div>
+}
+
+function Diagnostics({ onBack, backRef, state, dispatch }) {
+  const { sleepData, usbDevices, observedSettings, sleepAssertions } = state
   return <>
     <div className="bn-diagnostic-header"><button ref={backRef} onClick={onBack}><AppSymbol name="back" size={10} />{app.diagnostics.back}</button><h3>{app.diagnostics.title}</h3><span aria-hidden="true" /></div>
     <div className="bn-diagnostic-scroll" role="region" aria-label={copy.resultsLabel} tabIndex={0}>
       <SleepAssertionsPanel observation={sleepAssertions} />
+      <LastSleep sleepData={sleepData} onRefresh={() => dispatch({ type: 'refreshSleepHistory' })} />
+      <LastChange recap={projectLastChange(state)} />
       <div className="bn-panel"><h3>{app.diagnostics.sessions}</h3>
-        {sleepData.status !== 'success' ? <ReadStatus result={sleepData} failure={app.diagnostics.sleepFailure} /> : sleepData.value.sessions.length === 0 ? <div className="bn-session bn-faint">{app.diagnostics.sleepEmpty}</div> : sleepData.value.sessions.map(s => <div className="bn-session" key={s.sleep}><div>{s.sleep}{s.wake != null && <><span className="bn-faint"> → </span>{s.wake}</>}</div><div><span>{s.dur}</span>{s.bat && <span className={`bn-mono${s.delta === '0%' ? ' bn-green' : ''}`}>{s.bat}{s.delta && ` (${s.delta})`}</span>}{s.wakeReason && <span>{s.wakeReason}</span>}</div></div>)}
-      </div>
-      <div className="bn-panel"><h3>{app.diagnostics.wakeReason}</h3>
-        {sleepData.status !== 'success' ? <ReadStatus result={sleepData} failure={app.diagnostics.sleepFailure} /> : <div className="bn-wake"><AppSymbol name={sleepData.value.lastWakeReason == null ? 'question' : 'laptop'} size={16} /><span>{sleepData.value.lastWakeReason ?? app.diagnostics.unknown}</span></div>}
+        {sleepData.status !== 'success'
+          ? <ReadStatus result={sleepData} failure={sleepFailureMessage(sleepData.error)} />
+          : sleepData.value.sessions.length === 0 ? <div className="bn-session bn-faint">{app.diagnostics.sleepEmpty}</div>
+            : sleepData.value.sessions.map(session => <SleepLogEntry key={session.id} session={session} />)}
       </div>
       <div className="bn-panel"><h3>{app.diagnostics.usb}</h3>
         {usbDevices.status !== 'success' ? <ReadStatus result={usbDevices} failure={app.diagnostics.usbErrors[usbDevices.error] ?? app.diagnostics.usbFailure} /> : usbDevices.value.length === 0 ? <div className="bn-session bn-faint">{app.diagnostics.usbEmpty}</div> : <>
@@ -213,7 +276,7 @@ export default function NativeAppDemo({ state, dispatch }) {
         }
       }}>
         <div className={view === 'diagnostics' ? 'bn-diagnostic-content' : 'bn-popover-scroll'} role={view === 'diagnostics' ? undefined : 'region'} aria-label={view === 'diagnostics' ? undefined : 'Benzo controls'} tabIndex={view === 'diagnostics' ? undefined : 0}>
-        {view === 'setup' ? <Setup readiness={state.helperReadiness} error={state.helperSetupError} recoveryMessage={state.hasSession ? (!helperReady ? app.setup.recoveryBlocked : phase === 'recoveryRequired' ? statusMessage : null) : null} needsSleepAccessUpdate={state.helperReadiness === 'ready' && state.sleepCapability === false} canReplaceHelper={canReplaceHelper} canRemoveHelper={canRemoveHelper} removalConfirmation={state.helperRemovalConfirmation} setupBusy={state.isPerformingHelperSetup || state.sleepRequestInFlight} actionRef={setupActionRef} onBack={backFromSetup} dispatch={dispatch} /> : view === 'diagnostics' ? <Diagnostics sleepAssertions={state.sleepAssertions} backRef={diagnosticBackRef} sleepData={state.sleepData} usbDevices={state.usbDevices} observedSettings={state.observedSettings} onBack={backFromDiagnostics} /> : <>
+        {view === 'setup' ? <Setup readiness={state.helperReadiness} error={state.helperSetupError} recoveryMessage={state.hasSession ? (!helperReady ? app.setup.recoveryBlocked : phase === 'recoveryRequired' ? statusMessage : null) : null} needsSleepAccessUpdate={state.helperReadiness === 'ready' && state.sleepCapability === false} canReplaceHelper={canReplaceHelper} canRemoveHelper={canRemoveHelper} removalConfirmation={state.helperRemovalConfirmation} setupBusy={state.isPerformingHelperSetup || state.sleepRequestInFlight} actionRef={setupActionRef} onBack={backFromSetup} dispatch={dispatch} /> : view === 'diagnostics' ? <Diagnostics backRef={diagnosticBackRef} state={state} dispatch={dispatch} onBack={backFromDiagnostics} /> : <>
           <div className="bn-master"><div><strong>{statusTitle}</strong>{!['off', 'activeVerified'].includes(phase) && <p>{statusMessage}</p>}</div><button className={`bn-toggle${active ? ' bn-on' : ''}`} role="switch" aria-label={active ? app.master.restore : app.master.apply} aria-checked={active} disabled={!canToggleMaster} onClick={() => dispatch({ type: 'active' })}><span /></button></div>
           {state.helperReadiness !== 'ready' && <div className="bn-helper-status"><strong>{helperStatus.title}</strong><p className="bn-control-reason">{state.hasSession ? app.setup.recoveryBlocked : helperStatus.message}</p></div>}
           <SleepControls state={state} dispatch={dispatch} />

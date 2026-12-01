@@ -8,10 +8,12 @@ All notable changes to Benzo are documented here.
 - **Sleep Now and timer (0.5.0 development)** — request sleep after applying settings, immediately or after 5, 15, 30 or 60 minutes. Cancel a countdown by clicking it; Off, quit, recovery and system sleep/wake cancel it. No timer survives app restart.
 - Explicit power-access update for the additional account-level sleep command. Existing 0.4.0 power access continues to support apply and restore.
 - Durable sleep-request evidence and no-replay recovery, separate from captured settings. A reported request result does not establish physical sleep.
-- **Full system review (2026-07-07)** — Triaged 54 issues (BZ-001–BZ-054) covering the
-  settings-restore lifecycle, notarization pipeline, CI gaps, and landing-page fixes
-  into `documentation/planning/system-review_2026-07-07/`, with a milestone roadmap to
-  a signed, notarized, revenue-generating release.
+- **Live sleep activity** — Diagnostics shows reported idle-sleep, system-sleep and other assertions while the panel is visible. Observations are discarded on close and do not affect Sleep Now or its timer.
+- **Sleep and settings recap** — Last Sleep shows the most recent reported interval and the latest wake when it needs separate context. Last Change shows the latest recorded settings session and any sleep-request outcome saved for it.
+
+### Fixed
+- **Diagnostics layout and USB reporting** — Panels align for easier reading. Diagnostics detects the supported USB report format, distinguishes a valid empty report from missing or unsupported data, and shows power allocation as reported by macOS.
+- **Sleep-log pairing** — A wake can pair with the latest preceding sleep when the reported times support a match. An independent latest wake stays visible, including a maintenance wake or a wake with uncertain pairing.
 
 ## [0.4.0] - 2026-11-15
 
@@ -39,7 +41,7 @@ All notable changes to Benzo are documented here.
 ## [0.3.0] - 2026-06-01
 
 ### Added
-- **Timed sleep** — Tap the clock icon on the Sleep Now button to reveal a timer picker (5m / 15m / 30m / 60m). When the timer fires, all caffeinate processes are killed before triggering `pmset sleepnow`, so the Mac actually enters hibernation. Tap the countdown to cancel.
+- **Timed sleep** — The clock next to Sleep Now offered 5/15/30/60-minute timers. The historical behavior terminated caffeinate processes before requesting sleep with `pmset sleepnow`. The request did not verify physical hibernation. Tapping the countdown canceled it.
 - **Sleep blocker awareness** — On popover open, Benzo lists any apps currently asserting `PreventUserIdleSystemSleep` (e.g. caffeinate, video calls) with friendly display names so you can see what's keeping the Mac awake.
 - **Split-button Sleep Now** — Visible clock icon next to "Sleep Now" replaces the previous hidden ⌘+click gesture for accessing the timer.
 

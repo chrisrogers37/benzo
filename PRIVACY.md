@@ -1,9 +1,9 @@
 # Privacy and local data
 
-Reviewed November 15, 2026 for the v0.4.0 account-free release. These notes describe
-the command-based app and its local data. The earlier public v0.3.0 download uses
-a different permission design. Native observations and remaining checks are
-recorded in the [acceptance checklist](docs/account-free-acceptance.md).
+These notes cover the command-based v0.4.0 release and identify changes in the
+0.5.0 development source. The earlier public v0.3.0 download uses a different
+permission design. See the [acceptance checklist](docs/account-free-acceptance.md)
+for native observations and remaining checks.
 
 The 0.5.0 development source adds an in-memory sleep countdown and an explicitly
 approved finite sleep command. Countdown scheduling is not persisted. Dispatched
@@ -28,11 +28,19 @@ The v0.4.0 download does not include this feature.
   stay local. The directory is private (0700) and evidence files are 0600. The
   legacy `original-pmset.json`, if present, is preserved without treating its flat
   values as verified per-profile originals.
-- **Diagnostics:** local reads of `pmset -g`, `pmset -g log` and
-  `system_profiler SPUSBDataType -json` provide settings, sleep/wake records,
-  battery readings, wake reasons and USB device information. Benzo holds parsed
-  display results in memory; this source does not write diagnostic log files.
-  macOS manages its own system logs separately.
+- **Diagnostics:** local, unprivileged reads of `pmset -g`, `pmset -g log` and
+  `system_profiler` provide settings, sleep/wake records, battery readings, wake
+  reasons and USB device information. The v0.4.0 app uses `SPUSBDataType`; the 0.5.0
+  source discovers supported formats and prefers `SPUSBHostDataType` when available.
+  The parsed USB display records omit serial numbers. The 0.5.0 source also reads
+  `pmset -g assertions` while Diagnostics is visible. Parsed process names, PIDs
+  and assertion details are held in memory and cleared when you leave Diagnostics.
+  If a read's child process has an unknown lifetime, Benzo retains that read's
+  failure in memory and pauses further assertion reads for the app session.
+  Benzo does not write diagnostic log files; macOS manages its own system logs.
+  See [live sleep observations](docs/live-sleep-assertions.md).
+  Last Sleep uses the same bounded log read, and Last Change summarizes existing
+  recovery evidence. The recap creates no additional local records or network requests.
 - **Permissions and writes:** the source observes metadata at
   `/private/etc/sudoers.d/benzo`; presence does not establish authorization.
   Explicit Set Up Power Access requests one administrator approval to install the

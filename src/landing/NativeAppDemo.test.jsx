@@ -4,8 +4,8 @@ import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@te
 import NativeAppDemo from './NativeAppDemo'
 import { benzoDemoReducer, initialDemoState, sleepDisabledReason, useBenzoDemo } from '../demo/useBenzoDemo'
 
-function Demo() {
-  const [state, dispatch] = useBenzoDemo()
+function Demo({ options } = {}) {
+  const [state, dispatch] = useBenzoDemo(options)
   return <NativeAppDemo state={state} dispatch={dispatch} />
 }
 
@@ -15,13 +15,13 @@ function completeSetup() {
   click('Set Up Power Access')
   click('Done')
 }
-const panel = name => screen.getByRole('heading', { name, exact: true }).parentElement
+const panel = name => screen.getByRole('heading', { name, exact: true }).closest('.bn-panel')
 const describedByText = element => (element.getAttribute('aria-describedby') ?? '')
   .split(/\s+/).filter(Boolean).map(id => document.getElementById(id)?.textContent ?? '').join(' ')
 const success = value => ({ status: 'success', value })
 const diagnosticFixture = overrides => ({
   running: true, open: true, view: 'diagnostics', active: false,
-  sleepData: success({ sessions: [], lastWakeReason: null }),
+  sleepData: success({ sessions: [], lastWake: null }),
   usbDevices: success([]),
   observedSettings: success([{ key: 'hibernatemode', actualValue: '25' }, { key: 'womp', actualValue: null }]),
   ...overrides,
@@ -685,9 +685,9 @@ describe('source-matched browser simulation', () => {
 
   it('distinguishes supported empty results and missing observations from read failures', () => {
     const { rerender } = render(<NativeAppDemo state={diagnosticFixture()} dispatch={vi.fn()} />)
-    expect(screen.getByText('No sleep sessions reported')).toBeTruthy()
+    expect(within(panel('Last Sleep')).getByText('No sleep sessions reported')).toBeTruthy()
     expect(screen.getByText('No USB devices reported')).toBeTruthy()
-    expect(screen.getByText('Unknown')).toBeTruthy()
+    expect(screen.getByText('No wake reported')).toBeTruthy()
     expect(within(panel('Current Settings')).getByText('Not reported')).toBeTruthy()
     expect(within(panel('Current Settings')).getByText('Hibernate')).toBeTruthy()
     expect(within(panel('Current Settings')).getByText('hibernatemode = 25')).toBeTruthy()
@@ -700,14 +700,14 @@ describe('source-matched browser simulation', () => {
     expect(screen.getByText('Could not read settings')).toBeTruthy()
     expect(screen.queryByText('No sleep sessions reported')).toBeNull()
     expect(screen.queryByText('No USB devices reported')).toBeNull()
-    expect(screen.queryByText('Unknown')).toBeNull()
+    expect(screen.queryByText('No wake reported')).toBeNull()
     expect(screen.queryByText('Hibernate')).toBeNull()
     expect(screen.queryByText('Current values reported by macOS.')).toBeNull()
   })
 
   it.each(['idle', 'loading'])('shows %s without treating old payloads as current', status => {
     const stale = diagnosticFixture({
-      sleepData: success({ sessions: [{ sleep: 'Old sleep', wake: 'Old wake', dur: '1h' }], lastWakeReason: 'Old reason' }),
+      sleepData: success({ sessions: [{ id: 'session', sleep: 'Old sleep', wake: 'Old wake', dur: '1h' }], lastWake: { time: 'Old wake', type: 'wake', reason: 'Old reason' } }),
       usbDevices: success([{ name: 'Old device', power: { kind: 'requiredCurrent', value: '100' } }]),
     })
     render(<NativeAppDemo state={{ ...stale, sleepData: { ...stale.sleepData, status }, usbDevices: { ...stale.usbDevices, status }, observedSettings: { ...stale.observedSettings, status } }} dispatch={vi.fn()} />)
@@ -731,20 +731,20 @@ describe('source-matched browser simulation', () => {
 
   it('renders a supported session without inventing missing battery or wake-reason values', () => {
     render(<NativeAppDemo state={diagnosticFixture({
-      sleepData: success({ sessions: [{ sleep: 'Nov 2, 11:30 PM', wake: '7:15 AM', dur: '7h 45m' }], lastWakeReason: null }),
+      sleepData: success({ sessions: [{ id: 'session', sleep: 'Nov 2, 11:30 PM', wake: 'Nov 3, 2026 at 7:15 AM', dur: '7h 45m' }], lastWake: null }),
     })} dispatch={vi.fn()} />)
     expect(within(panel('Recent Sleep Sessions')).getByText('7h 45m')).toBeTruthy()
     expect(panel('Recent Sleep Sessions').textContent).not.toContain('%')
-    expect(screen.getByText('Unknown')).toBeTruthy()
+    expect(screen.getByText('No wake reported')).toBeTruthy()
   })
 
   it('omits unavailable wake and USB power details while retaining reported zero power', () => {
     render(<NativeAppDemo state={diagnosticFixture({
-      sleepData: success({ sessions: [{ sleep: 'Nov 2, 11:30 PM', dur: 'In progress' }], lastWakeReason: null }),
+      sleepData: success({ sessions: [{ id: 'session', sleep: 'Nov 2, 11:30 PM' }], lastWake: null }),
       usbDevices: success([{ name: 'Unknown power device' }, { name: 'Zero power device', power: { kind: 'requiredCurrent', value: '0' } }]),
     })} dispatch={vi.fn()} />)
     expect(panel('Recent Sleep Sessions').textContent).not.toContain('→')
-    expect(within(panel('Recent Sleep Sessions')).getByText('In progress')).toBeTruthy()
+    expect(within(panel('Recent Sleep Sessions')).getByText('Wake not paired in this report')).toBeTruthy()
     expect(screen.getByText('Unknown power device').parentElement.textContent).toBe('Unknown power device')
     expect(screen.getByText('Zero power device').parentElement.textContent).toBe('Zero power deviceCurrent required: 0 mA')
   })
@@ -772,7 +772,7 @@ describe('source-matched browser simulation', () => {
     expect(screen.getByText(message)).toBeTruthy()
     expect(screen.queryByText('No USB devices reported')).toBeNull()
     expect(screen.queryByText('Stale USB device')).toBeNull()
-    expect(screen.getByText('No sleep sessions reported')).toBeTruthy()
+    expect(within(panel('Last Sleep')).getByText('No sleep sessions reported')).toBeTruthy()
   })
 
   it('names settings clearly while preserving absent and unfamiliar reported values', () => {
@@ -817,6 +817,120 @@ describe('source-matched browser simulation', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /Restart demo/ })[0])
     expect(screen.getByRole('button', { name: 'Sleep Now' }).disabled).toBe(false)
     expect(screen.getByRole('switch', { name: 'Launch at Login' }).getAttribute('aria-checked')).toBe('false')
+  })
+})
+
+describe('Diagnostics recap', () => {
+  it('refreshes just fictional sleep history before setup and keeps the independently reported maintenance wake separate', async () => {
+    vi.useFakeTimers()
+    const assertionRead = vi.fn(async () => ({ status: 'success', value: { processes: [], kernelDetails: [], sleepPreventers: [] } }))
+    render(<Demo options={{ assertionRead }} />)
+    click('First launch')
+    await act(async () => click('View diagnostics'))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back' }))
+    const refresh = screen.getByRole('button', { name: 'Refresh sleep history' })
+    expect(refresh.disabled).toBe(true)
+    act(() => vi.advanceTimersByTime(150))
+    expect(within(panel('Last Sleep')).getByText('No wake reported')).toBeTruthy()
+    expect(within(panel('Last Change')).getByText('No settings session recorded')).toBeTruthy()
+    expect(assertionRead).toHaveBeenCalledTimes(1)
+    click('Refresh sleep history')
+    expect(refresh.disabled).toBe(true)
+    expect(within(panel('Last Sleep')).queryByText('No wake reported')).toBeNull()
+    act(() => vi.advanceTimersByTime(150))
+    const lastSleep = within(panel('Last Sleep'))
+    const history = within(panel('Recent Sleep Sessions'))
+    expect(lastSleep.getByText('Sleep reported: Nov 4, 2026 at 11:30 PM')).toBeTruthy()
+    expect(lastSleep.getByText('Wake not paired in this report')).toBeTruthy()
+    expect(lastSleep.getByText('DarkWake (maintenance wake) · Nov 5, 2026 at 2:08 AM')).toBeTruthy()
+    expect(lastSleep.getByText('macOS wake reason: RTC')).toBeTruthy()
+    expect(lastSleep.queryByText('macOS wake reason: EC.LidOpen')).toBeNull()
+    expect(history.getByText('Sleep reported: Nov 3, 2026 at 11:30 PM')).toBeTruthy()
+    expect(history.getByText('Wake reported: Nov 4, 2026 at 7:15 AM')).toBeTruthy()
+    expect(history.getByText('macOS wake reason: EC.LidOpen')).toBeTruthy()
+    expect(assertionRead).toHaveBeenCalledTimes(1)
+    expect(refresh.disabled).toBe(false)
+  })
+
+  it('reports a wake-only observation with a date and missing reason, and distinguishes unsupported history', () => {
+    const wakeOnly = diagnosticFixture({
+      sleepData: success({ sessions: [], lastWake: { type: 'wake', time: 'Nov 5, 2026 at 2:08 AM', pairedSessionId: null } }),
+    })
+    const dispatch = vi.fn()
+    const { rerender } = render(<NativeAppDemo state={wakeOnly} dispatch={dispatch} />)
+    const lastSleep = within(panel('Last Sleep'))
+    expect(lastSleep.getByText('No sleep sessions reported')).toBeTruthy()
+    expect(lastSleep.getByText('Wake · Nov 5, 2026 at 2:08 AM')).toBeTruthy()
+    expect(lastSleep.getByText('Sleep not paired in this report')).toBeTruthy()
+    expect(lastSleep.getByText('Wake reason not reported')).toBeTruthy()
+    rerender(<NativeAppDemo state={{ ...wakeOnly, sleepData: { ...wakeOnly.sleepData, status: 'failure', error: 'unsupportedFormat' } }} dispatch={dispatch} />)
+    expect(lastSleep.getByText('Sleep history format is unsupported')).toBeTruthy()
+    expect(lastSleep.queryByText(/Nov 5/)).toBeNull()
+  })
+
+  it('shows a distinct wake paired with an earlier sleep and avoids repeating the latest interval’s own end', () => {
+    const ended = { id: 'ended', sleep: 'Nov 3 at 11:30 PM', wake: 'Nov 4 at 7:15 AM', wakeReason: 'EC.LidOpen' }
+    const lastWake = { type: 'wake', time: ended.wake, reason: ended.wakeReason, pairedSessionId: ended.id }
+    const dispatch = vi.fn()
+    const { rerender } = render(<NativeAppDemo state={diagnosticFixture({ sleepData: success({ sessions: [ended], lastWake }) })} dispatch={dispatch} />)
+    const lastSleep = within(panel('Last Sleep'))
+    expect(lastSleep.getByText('Wake reported: Nov 4 at 7:15 AM')).toBeTruthy()
+    expect(lastSleep.getAllByText('macOS wake reason: EC.LidOpen')).toHaveLength(1)
+    expect(lastSleep.queryByText('Last reported wake')).toBeNull()
+    const sessions = [{ id: 'unpaired', sleep: 'Nov 4 at 11:30 PM' }, ended]
+    rerender(<NativeAppDemo state={diagnosticFixture({ sleepData: success({ sessions, lastWake }) })} dispatch={dispatch} />)
+    expect(lastSleep.getByText('Paired with an earlier sleep in this report')).toBeTruthy()
+    expect(lastSleep.getByText('Wake · Nov 4 at 7:15 AM')).toBeTruthy()
+  })
+
+  it.each([
+    ['sent', 'Sent'], ['failed', 'Failed'], ['notRun', 'Not run'], ['unknown', 'Unknown'],
+  ])('shows pending and %s after the regular Sleep Now action without filling in wake evidence', (simulatedSleepOutcome, label) => {
+    vi.useFakeTimers()
+    render(<Demo options={{ simulatedSleepOutcome }} />)
+    click('Sleep Now')
+    click('View diagnostics')
+    const change = within(panel('Last Change'))
+    expect(change.getByText('Sleep request: Pending')).toBeTruthy()
+    expect(change.getByText(/Last verified:/)).toBeTruthy()
+    const networkWake = change.getByText('AC Power · Wake for network access').parentElement
+    expect(within(networkWake).getByText('Original: 1 · Last recorded: 0')).toBeTruthy()
+    act(() => vi.advanceTimersByTime(400))
+    expect(change.getByText(`Sleep request: ${label}`)).toBeTruthy()
+    expect(change.queryByText('Sleep request: Pending')).toBeNull()
+    expect(within(panel('Last Sleep')).getByText('No wake reported')).toBeTruthy()
+    click('Back')
+    click('Restore Settings')
+    click('View diagnostics')
+    const restored = within(panel('Last Change'))
+    expect(restored.getByText(/Session closed:/)).toBeTruthy()
+    expect(restored.getByText('Recorded values match originals')).toBeTruthy()
+    const restoredWake = restored.getByText('AC Power · Wake for network access').parentElement
+    expect(within(restoredWake).getByText('Original: 1 · Last recorded: 1')).toBeTruthy()
+    expect(restored.getByText(`Sleep request: ${label}`)).toBeTruthy()
+    click('Back')
+    fireEvent.click(screen.getByRole('switch', { name: 'Apply selected settings' }))
+    click('View diagnostics')
+    expect(within(panel('Last Change')).queryByText(/Sleep request:/)).toBeNull()
+  })
+
+  it('keeps a recorded divergence after Keep Current and after later simulated drift', () => {
+    const reduce = (state, type) => benzoDemoReducer(state, { type })
+    let state = initialDemoState(true)
+    const dispatch = vi.fn()
+    const { rerender } = render(<NativeAppDemo state={{ ...state, view: 'diagnostics' }} dispatch={dispatch} />)
+    state = benzoDemoReducer(state, { type: 'conflict', conflict: { key: 'womp', currentValue: '0' } })
+    rerender(<NativeAppDemo state={{ ...state, view: 'diagnostics' }} dispatch={dispatch} />)
+    expect(within(panel('Last Change')).getByText('Review required')).toBeTruthy()
+    expect(within(panel('Last Change')).queryByText(/Original:/)).toBeNull()
+    for (const action of ['keepCurrent', 'retry', 'restoreSucceeded']) state = reduce(state, action)
+    state = { ...state, currentValues: { ...state.currentValues, womp: '1' } }
+    state = reduce(state, 'diagnostics')
+    rerender(<NativeAppDemo state={state} dispatch={dispatch} />)
+    expect(within(panel('Last Change')).getByText('Recorded differences')).toBeTruthy()
+    const wake = within(panel('Last Change')).getByText('AC Power · Wake for network access').parentElement
+    expect(within(wake).getByText('Original: 1 · Last recorded: 0')).toBeTruthy()
+    expect(within(panel('Current Settings')).getByText('womp = 1')).toBeTruthy()
   })
 })
 

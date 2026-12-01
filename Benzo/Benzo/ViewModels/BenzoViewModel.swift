@@ -40,7 +40,12 @@ final class BenzoViewModel: ObservableObject {
     @Published private(set) var isPreparingToQuit = false
     @Published private(set) var helperSetupError: String?
     @Published var showHelperSetup = false {
-        didSet { if showHelperSetup { cancelScheduledSleep() } }
+        didSet {
+            if showHelperSetup {
+                closeDiagnostics()
+                cancelScheduledSleep()
+            }
+        }
     }
     @Published private(set) var sleepRemainingSeconds: Int?
     @Published private(set) var sleepMessage: String?
@@ -48,11 +53,16 @@ final class BenzoViewModel: ObservableObject {
     @Published private(set) var supportsSleep = false
     @Published var errorMessage: String?
 
-    @Published var showDiagnostics = false
+    @Published var showDiagnostics = false {
+        didSet { if !showDiagnostics { closeDiagnostics() } }
+    }
+    @Published private(set) var settingsSessionSummary = SettingsSessionSummary(phase: .checking)
     @Published private(set) var sleepData: DiagnosticState<SleepReadPayload> = .idle
     @Published private(set) var usbDevices: DiagnosticState<[USBDevice]> = .idle
     @Published private(set) var observedSettings: DiagnosticState<[ObservedSetting]> = .idle
+    private var diagnosticVisitActive = false
     private var diagnosticGeneration = 0
+    private var sleepReadGeneration = 0
     private var refreshHelperAgain = false
     private var isInitialized = false
     private let dependencies: BenzoDependencies
@@ -324,19 +334,14 @@ final class BenzoViewModel: ObservableObject {
     func quit() { dependencies.terminate() }
 
     func loadDiagnostics() {
+        guard !diagnosticVisitActive else { return }
+        diagnosticVisitActive = true
         diagnosticGeneration += 1
         let generation = diagnosticGeneration
-        sleepData = .loading
         usbDevices = .loading
         observedSettings = .loading
+        refreshSleepHistory()
         let dependencies = self.dependencies
-        dependencies.runInBackground { [weak self] in
-            let result = await dependencies.fetchSleepData()
-            dependencies.runOnMain {
-                guard let self, self.diagnosticGeneration == generation else { return }
-                self.sleepData = DiagnosticState(result)
-            }
-        }
         dependencies.runInBackground { [weak self] in
             let result = await dependencies.fetchUSBDevices()
             dependencies.runOnMain {
@@ -353,6 +358,31 @@ final class BenzoViewModel: ObservableObject {
         }
     }
 
+    func closeDiagnostics() {
+        guard diagnosticVisitActive else { return }
+        diagnosticVisitActive = false
+        diagnosticGeneration += 1
+        sleepReadGeneration += 1
+        sleepData = .idle
+        usbDevices = .idle
+        observedSettings = .idle
+    }
+
+    func refreshSleepHistory() {
+        guard diagnosticVisitActive, !sleepData.isLoading else { return }
+        sleepReadGeneration += 1
+        let generation = sleepReadGeneration
+        sleepData = .loading
+        let dependencies = self.dependencies
+        dependencies.runInBackground { [weak self] in
+            let result = await dependencies.fetchSleepData()
+            dependencies.runOnMain {
+                guard let self, self.sleepReadGeneration == generation else { return }
+                self.sleepData = DiagnosticState(result)
+            }
+        }
+    }
+
     private func publishControlState() {
         controlState = dependencies.coordinator.state
         conflicts = dependencies.coordinator.conflicts
@@ -361,6 +391,7 @@ final class BenzoViewModel: ObservableObject {
         hasSession = dependencies.coordinator.hasSession
         frozenSettings = dependencies.coordinator.frozenSettings
         capturedAt = dependencies.coordinator.capturedAt
+        settingsSessionSummary = dependencies.coordinator.settingsSessionSummary
         sleepRequestInFlight = sleepAdmissionInProgress || dependencies.coordinator.sleepRequestInFlight
         if dependencies.coordinator.sleepMessage != lastCoordinatorSleepMessage {
             lastCoordinatorSleepMessage = dependencies.coordinator.sleepMessage

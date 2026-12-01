@@ -98,6 +98,9 @@
 .benzo-site .bn-diagnostic-scroll:focus-visible { outline: 2px solid var(--rose); outline-offset: 3px; }
 .benzo-site .bn-panel { width: 100%; padding-bottom: 6px; border-bottom: 1px solid var(--native-black-faint); text-align: left; overflow-wrap: anywhere; }
 .benzo-site .bn-panel h3 { color: var(--native-ink); font-size: var(--native-base); font-weight: 600; padding: 12px 16px 6px; }
+.benzo-site .bn-recap-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; padding-right: 16px; }
+.benzo-site .bn-recap-heading button { color: var(--native-control-accent); font-size: var(--native-secondary); font-weight: 500; }
+.benzo-site .bn-recap-heading button:disabled { color: var(--native-muted); }
 .benzo-site .bn-mono { font-family: var(--type-mono); }
 .benzo-site .bn-faint { color: var(--native-faint); }
 .benzo-site .bn-session { padding: 6px 16px; font-size: var(--native-secondary); }
@@ -105,8 +108,6 @@
 .benzo-site .bn-session > div:first-child { font-size: var(--native-secondary); font-weight: 500; }
 .benzo-site .bn-session > div:last-child { display: flex; flex-direction: column; gap: 3px; font-size: var(--native-secondary); color: var(--native-muted); margin-top: 3px; }
 .benzo-site .bn-green { color: var(--native-green); }
-.benzo-site .bn-wake { display: flex; align-items: center; gap: 8px; padding: 6px 16px; font-size: var(--native-base); font-weight: 500; }
-.benzo-site .bn-wake svg { color: var(--pink); }
 .benzo-site .bn-usb { display: flex; flex-direction: column; gap: 3px; padding: 6px 16px; font-size: var(--native-secondary); font-weight: 500; }
 .benzo-site .bn-usb > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .benzo-site .bn-usb-power { color: var(--native-muted); font-weight: 400; }

@@ -57,7 +57,7 @@ struct ObservedSetting: Identifiable, Equatable {
 
 struct SleepReadPayload {
     let sessions: [SleepSession]
-    let lastWakeReason: String?
+    let lastWake: ReportedWake?
 }
 
 enum DiagnosticReadError: Error {
