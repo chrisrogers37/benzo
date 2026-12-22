@@ -12,17 +12,16 @@ const selectedDefaults = Object.freeze({
   disableNetworkWake: true, disableTcpKeepAlive: false,
 })
 
-const selectedValues = settings => ({
-  powernap: settings.disablePowerNap ? '0' : originals.powernap,
-  womp: settings.disableNetworkWake ? '0' : originals.womp,
-  tcpkeepalive: settings.disableTcpKeepAlive ? '0' : originals.tcpkeepalive,
-})
+export const isAvailable = (option, values) => option.commands.every(([key]) => values[key] != null)
 
-const targetValues = (settings, captured) => ({
-  powernap: settings.disablePowerNap ? '0' : captured.powernap,
-  womp: settings.disableNetworkWake ? '0' : captured.womp,
-  tcpkeepalive: settings.disableTcpKeepAlive ? '0' : captured.tcpkeepalive,
-})
+function targetValues(settings, captured) {
+  const values = { ...captured }
+  for (const option of settingOptions) {
+    if (!settings[option.key] || !isAvailable(option, captured)) continue
+    for (const [key, value] of option.commands) values[key] = value
+  }
+  return values
+}
 
 const ownedSelectionValues = (settings, captured) => Object.fromEntries(
   Object.entries(targetValues(settings, captured)).filter(([key, value]) => value !== captured[key]),
@@ -45,11 +44,11 @@ function recordSessionValues(state, values, closed = false) {
 
 export const initialDemoState = (active = true) => ({
   running: true, open: true, view: 'main',
-  phase: active ? 'activeVerified' : 'off', options: true,
+  phase: active ? 'activeVerified' : 'off',
   settings: { ...selectedDefaults }, originals,
   hasSession: active, capturedAt: active ? exampleCapturedAt : null,
   ownedValues: active ? ownedSelectionValues(selectedDefaults, originals) : {},
-  currentValues: active ? selectedValues(selectedDefaults) : { ...originals },
+  currentValues: active ? targetValues(selectedDefaults, originals) : { ...originals },
   settingsSessionGeneration: Number(active),
   settingsEvidence: active ? {
     id: 1, cells: sessionRecords(originals, ownedSelectionValues(selectedDefaults, originals)),
@@ -61,10 +60,45 @@ export const initialDemoState = (active = true) => ({
   sleepRequestInFlight: false, sleepRequestGeneration: null, sleepMessage: '',
   operation: null, quitPending: false, resumePhase: null, conflict: null, conflictDeferred: false, conflictResolution: null, legacyUnknown: false,
   sleepData: { status: 'success', value: diagnosticReadings.sleep },
-  sleepHistoryGeneration: 0, useExampleSleepHistory: false,
+  sleepHistoryGeneration: 0, sleepSource: 'sleep',
   usbDevices: { status: 'success', value: diagnosticReadings.usbDevices },
-  observedSettings: observedSettingsFor(active ? selectedValues(selectedDefaults) : originals),
+  observedSettings: observedSettingsFor(active ? targetValues(selectedDefaults, originals) : originals),
 })
+
+// The site opens at the end of a fictional session, with a completed
+// Diagnostics report. First launch starts without either observation.
+function reportDemoState(sleepSource = 'pairedSleep') {
+  return {
+    ...initialDemoState(false), view: 'home', sleepSource,
+    sleepData: { status: 'success', value: diagnosticReadings[sleepSource] },
+    settingsSessionGeneration: 1,
+    settingsEvidence: { id: 1, closedAt: exampleClosedAt,
+      cells: sessionRecords(originals, { powernap: originals.powernap, womp: originals.womp }) },
+  }
+}
+
+function startExample(state, action) {
+  const generation = {
+    example: (state.example ?? 0) + 1,
+    sleepGeneration: state.sleepGeneration + 1, sleepHistoryGeneration: state.sleepHistoryGeneration + 1,
+  }
+  switch (action.type) {
+    case 'reset': return { ...reportDemoState(), ...generation }
+    case 'unpairedWake': return { ...reportDemoState('exampleSleep'), ...generation }
+    case 'firstLaunch': return { ...initialDemoState(false), ...generation, view: 'home',
+      helperReadiness: 'notInstalled', helperAccountAuthorized: false }
+    case 'sleepTimer': return reduceDemo({ ...initialDemoState(), ...generation }, { type: 'scheduleSleep', minutes: 15, now: action.now })
+    case 'recovery': {
+      // This example Mac reports the full set of Hibernate Mode keys.
+      // Drive apply through the normal reducer before simulating a conflict.
+      const currentValues = { ...originals, hibernatemode: '3', standby: '0', autopoweroff: '0' }
+      const settings = { ...selectedDefaults, hibernateMode: true, disablePowerNap: false, disableNetworkWake: false }
+      const ready = { ...initialDemoState(false), ...generation, currentValues, settings }
+      const applied = reduceDemo(reduceDemo(ready, { type: 'active' }), { type: 'applySucceeded' })
+      return reduceDemo(applied, { type: 'conflict', conflict: { key: 'hibernatemode', currentValue: '0', lastVerified: '25' } })
+    }
+  }
+}
 
 export function projectLastChange(state) {
   const { phase, settingsEvidence, sleepRequestEvidence } = state
@@ -117,15 +151,25 @@ function requestSleep(state) {
 export function benzoDemoReducer(state, action) {
   if (['active', 'restore', 'quit', 'quitAnyway', 'setup', 'checking', 'refreshRecovery', 'operationFailed', 'conflict', 'legacyUnknown', 'systemSleep', 'systemWake'].includes(action.type)) state = cancelTimer(state)
   let next = reduceDemo(state, action)
+  if (needsQuitDecision(next) && next.view !== 'main') next = { ...next, view: 'main' }
   const wasReading = state.running && state.open && state.view === 'diagnostics'
   const willRead = next.running && next.open && next.view === 'diagnostics'
   if (wasReading !== willRead) {
-    next = { ...next, sleepHistoryGeneration: state.sleepHistoryGeneration + 1, sleepData: { status: willRead ? 'loading' : 'idle' } }
+    // Never carry a pending response across visits. A completed report may
+    // remain visible on Home until this popover closes, just like SwiftUI.
+    const retain = next.open && next.running && next.sleepData.status === 'success'
+    next = { ...next, sleepHistoryGeneration: state.sleepHistoryGeneration + 1,
+      sleepData: willRead ? { status: 'loading' } : retain ? next.sleepData : { status: 'idle' } }
   }
+  if ((!next.running || !next.open) && next.sleepData.status !== 'idle') next = { ...next, sleepData: { status: 'idle' } }
   return next.sleepTimer && !canSleep(next) ? cancelTimer(next) : next
 }
 
+export const needsQuitDecision = state => state.quitPending && !state.sleepRequestInFlight &&
+  !['checking', 'applying', 'restoring'].includes(state.phase)
+
 function reduceDemo(state, action) {
+  if (needsQuitDecision(state) && ['active', 'restore', 'keepCurrent', 'restoreRecordedOriginal', 'deferConflict', 'setup'].includes(action.type)) return state
   if (state.sleepRequestInFlight) {
     if (action.type === 'quit') return { ...state, quitPending: true, update: { status: 'idle' } }
     if (['active', 'restore', 'retry', 'restoreRecordedOriginal', 'keepCurrent', 'quitAnyway', 'setting', 'setup', 'registerHelper', 'authorizeCurrentAccount', 'replaceHelper', 'requestRemoveHelper', 'removeHelper'].includes(action.type)) {
@@ -140,9 +184,14 @@ function reduceDemo(state, action) {
     return { ...state, error: state.hasSession ? appPresentation.setup.recoveryBlocked : appPresentation.setup.writeBlocked }
   }
   switch (action.type) {
-    case 'reset': return { ...initialDemoState(true), sleepGeneration: state.sleepGeneration + 1, sleepHistoryGeneration: state.sleepHistoryGeneration + 1 }
-    case 'firstLaunch': return { ...initialDemoState(false), sleepGeneration: state.sleepGeneration + 1, sleepHistoryGeneration: state.sleepHistoryGeneration + 1, options: false, helperReadiness: 'notInstalled', helperAccountAuthorized: false }
-    case 'setup': return { ...state, update: { status: 'idle' }, view: 'setup' }
+    case 'reset':
+    case 'unpairedWake':
+    case 'firstLaunch':
+    case 'sleepTimer':
+    case 'recovery': return startExample(state, action)
+    case 'power': return { ...state, view: 'main', update: { status: 'idle' } }
+    case 'change': return { ...state, view: 'change', update: { status: 'idle' } }
+    case 'setup': return { ...state, update: { status: 'idle' }, view: 'setup', setupFrom: state.view }
     case 'refreshHelper': return { ...state, notice: 'Setup status refresh simulated. No permission was requested or changed.' }
     case 'registerHelper': return ['notInstalled', 'requiresApproval'].includes(state.helperReadiness) && !state.isPerformingHelperSetup
       ? { ...state, helperReadiness: 'ready', sleepCapability: true, helperAccountAuthorized: true, helperSetupError: null, notice: 'One administrator approval simulated for this Mac account. No permission was requested or changed.' } : state
@@ -160,19 +209,20 @@ function reduceDemo(state, action) {
     case 'helperSetupFailed': return { ...state, helperSetupError: action.message }
     case 'pill': return state.open
       ? { ...state, open: false, update: { status: 'idle' }, helperRemovalConfirmation: false }
-      : { ...state, open: true, view: action.alt ? 'diagnostics' : 'main', ...(action.alt ? { observedSettings: observedSettingsFor(state.currentValues) } : {}) }
+      : { ...state, open: true, view: action.alt ? 'diagnostics' : state.phase === 'off' ? 'home' : 'main', ...(action.alt ? { observedSettings: observedSettingsFor(state.currentValues) } : {}) }
     case 'diagnostics': return { ...state, update: { status: 'idle' }, helperRemovalConfirmation: false, running: true, open: true, view: 'diagnostics', observedSettings: observedSettingsFor(state.currentValues), notice: '' }
     case 'refreshSleepHistory':
       if (state.view !== 'diagnostics' || !state.open || !state.running || state.sleepData.status === 'loading') return state
-      return { ...state, useExampleSleepHistory: true, sleepHistoryGeneration: state.sleepHistoryGeneration + 1, sleepData: { status: 'loading' } }
+      return { ...state, sleepSource: state.sleepSource === 'sleep' ? 'exampleSleep' : state.sleepSource, sleepHistoryGeneration: state.sleepHistoryGeneration + 1, sleepData: { status: 'loading' } }
     case 'sleepHistoryLoaded':
       if (state.sleepData.status !== 'loading' || action.generation !== state.sleepHistoryGeneration) return state
-      return { ...state, sleepData: { status: 'success', value: state.useExampleSleepHistory ? diagnosticReadings.exampleSleep : diagnosticReadings.sleep } }
-    case 'back': return { ...state, helperRemovalConfirmation: false, view: 'main' }
-    case 'options': return { ...state, options: !state.options }
+      return { ...state, sleepData: { status: 'success', value: diagnosticReadings[state.sleepSource] } }
+    case 'back': return { ...state, helperRemovalConfirmation: false, update: { status: 'idle' },
+      view: state.view === 'setup' ? state.setupFrom ?? 'main' : 'home' }
+    case 'dismissUpdate': return { ...state, update: { status: 'idle' } }
     case 'setting':
       if (state.phase !== 'off' || state.legacyUnknown) return { ...state, error: appPresentation.selectionBlocked }
-      if (!settingOptions.find(option => option.key === action.key)?.available) return { ...state, error: appPresentation.recovery.unsupported }
+      if (!settingOptions.some(option => option.key === action.key && isAvailable(option, state.currentValues))) return { ...state, error: appPresentation.recovery.unsupported }
       return { ...state, settings: { ...state.settings, [action.key]: !state.settings[action.key] }, error: null }
     case 'active':
       if (state.phase === 'off') {
@@ -188,6 +238,10 @@ function reduceDemo(state, action) {
     case 'checking': return { ...state, phase: 'checking', resumePhase: state.phase, error: null, notice: appPresentation.recovery.titles.checking }
     case 'checkingSucceeded': {
       if (state.phase !== 'checking') return state
+      if (state.conflict?.stale) {
+        const conflict = { ...state.conflict, stale: false, currentValue: state.currentValues[state.conflict.key] ?? null }
+        state = { ...state, conflict }
+      }
       const nextPhase = state.resumePhase ?? (Object.keys(state.ownedValues).length ? 'activeVerified' : 'off')
       if (!state.quitPending) return { ...state, phase: nextPhase, resumePhase: null, conflictDeferred: false, notice: appPresentation.recovery.titles[nextPhase] }
       if (nextPhase === 'recoveryRequired' || state.conflict || state.legacyUnknown) return { ...state, phase: 'recoveryRequired', resumePhase: null, error: appPresentation.recovery.quitPrompt }
@@ -239,6 +293,7 @@ function reduceDemo(state, action) {
       }
     case 'operationFailed':
       return { ...state, phase: 'recoveryRequired', operation: action.uncertain ? 'uncertain' : null,
+        conflict: state.conflict ? { ...state.conflict, currentValue: null, stale: true } : null,
         error: action.message ?? appPresentation.recovery.failed, notice: '', quitPending: state.quitPending }
     case 'retry':
       if (state.operation === 'uncertain') return { ...state, phase: 'recoveryRequired', error: appPresentation.recovery.uncertainRetry, notice: '' }
@@ -262,13 +317,14 @@ function reduceDemo(state, action) {
       return state
     case 'conflict': {
       const proposed = action.conflict ?? { key: 'powernap', currentValue: '0', lastVerified: null }
-      const key = Object.hasOwn(originals, proposed.key) ? proposed.key : 'powernap'
-      const currentValue = ['0', '1', 0, 1].includes(proposed.currentValue) ? String(proposed.currentValue) : null
+      const key = Object.hasOwn(state.originals, proposed.key) ? proposed.key : 'powernap'
+      const allowed = key === 'hibernatemode' ? ['0', '3', '25'] : ['0', '1']
+      const currentValue = allowed.includes(String(proposed.currentValue)) ? String(proposed.currentValue) : null
       const conflict = { ...proposed, key, currentValue, lastVerified: proposed.lastVerified ?? null }
       return { ...state, phase: 'recoveryRequired', conflict, conflictDeferred: false, currentValues: { ...state.currentValues, [conflict.key]: conflict.currentValue }, error: appPresentation.recovery.conflict, notice: '' }
     }
     case 'keepCurrent': {
-      if (!state.conflict || state.conflict.currentValue === null || state.operation === 'uncertain') return state
+      if (state.phase !== 'recoveryRequired' || state.conflict?.currentValue == null || state.operation === 'uncertain') return state
       const { [state.conflict.key]: _released, ...ownedValues } = state.ownedValues
       const currentValues = { ...state.currentValues, [state.conflict.key]: state.conflict.currentValue ?? null }
       const hasSession = Object.keys(ownedValues).length > 0
@@ -277,10 +333,10 @@ function reduceDemo(state, action) {
         capturedAt: hasSession ? state.capturedAt : null, currentValues, operation: null }
       return Object.keys(ownedValues).length
         ? { ...resolved, phase: 'recoveryRequired', error: appPresentation.recovery.keptCurrent, notice: '' }
-        : publish(resolved, 'off', appPresentation.recovery.keptCurrent)
+        : publish(resolved, 'off', 'Current value kept. No settings remain to restore.')
     }
     case 'restoreRecordedOriginal':
-      return state.conflict && state.conflict.currentValue !== null && state.operation !== 'uncertain' ? { ...state, conflictResolution: 'restoreOriginal', phase: 'restoring', operation: 'restore', error: null, notice: appPresentation.recovery.titles.restoring } : state
+      return state.phase === 'recoveryRequired' && state.conflict?.currentValue != null && state.operation !== 'uncertain' ? { ...state, conflictResolution: 'restoreOriginal', phase: 'restoring', operation: 'restore', error: null, notice: appPresentation.recovery.titles.restoring } : state
     case 'deferConflict': return state.conflict ? { ...state, conflictDeferred: true, error: appPresentation.recovery.deferred } : state
     case 'reviewConflict': return state.conflict ? { ...state, conflictDeferred: false, error: appPresentation.recovery.conflict } : state
     case 'refreshRecovery': return state.operation === 'uncertain'
@@ -316,11 +372,11 @@ function reduceDemo(state, action) {
         sleepRequestEvidence: { ...state.sleepRequestEvidence, outcome } }
       return state.quitPending ? benzoDemoReducer(settled, { type: 'quit' }) : settled
     }
-    case 'checkUpdates': return state.update?.status === 'checking' || !state.open || state.view !== 'main' || !state.running
+    case 'checkUpdates': return state.update?.status === 'checking' || !state.open || !['home', 'main', 'change'].includes(state.view) || !state.running
       ? state : { ...state, update: { status: 'checking' }, notice: '' }
-    case 'updatesChecked': return state.update?.status !== 'checking' || !state.open || state.view !== 'main' || !state.running
+    case 'updatesChecked': return state.update?.status !== 'checking' || !state.open || !['home', 'main', 'change'].includes(state.view) || !state.running
       ? state : { ...state, update: { status: 'ahead' } }
-    case 'viewRelease': return !state.open || state.view !== 'main' || !state.running || !state.update || ['idle', 'checking'].includes(state.update.status)
+    case 'viewRelease': return !state.open || !['home', 'main', 'change'].includes(state.view) || !state.running || !state.update || ['idle', 'checking'].includes(state.update.status)
       ? state : { ...state, notice: appPresentation.updates.demoNotice }
     default: return state
   }
@@ -329,9 +385,9 @@ function reduceDemo(state, action) {
 const browserClock = { now: () => Date.now() }
 const browserScheduler = { setTimeout: (callback, delay) => setTimeout(callback, delay), clearTimeout: timer => clearTimeout(timer) }
 
-export function useBenzoDemo({ clock = browserClock, scheduler = browserScheduler, assertionRead, assertionNow, simulatedSleepOutcome = 'sent' } = {}) {
-  const [state, reduce] = useReducer(benzoDemoReducer, undefined, () => initialDemoState(true))
-  const dispatch = useCallback(action => reduce(action.type === 'scheduleSleep' ? { ...action, now: clock.now() } : action), [clock])
+export function useBenzoDemo({ initial = reportDemoState, clock = browserClock, scheduler = browserScheduler, assertionRead, assertionNow, simulatedSleepOutcome = 'sent' } = {}) {
+  const [state, reduce] = useReducer(benzoDemoReducer, undefined, initial)
+  const dispatch = useCallback(action => reduce(['scheduleSleep', 'sleepTimer'].includes(action.type) ? { ...action, now: clock.now() } : action), [clock])
   useEffect(() => {
     if (state.phase === 'checking') dispatch({ type: 'checkingSucceeded' })
     if (state.phase === 'applying') dispatch({ type: 'applySucceeded' })

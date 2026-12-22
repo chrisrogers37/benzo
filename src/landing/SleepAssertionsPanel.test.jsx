@@ -47,7 +47,7 @@ describe('Keeping Your Mac Awake presentation', () => {
     const { rerender } = render(<SleepAssertionsPanel observation={{ status: 'loading', snapshot: null, error: null, refresh: vi.fn() }} />)
     expect(screen.getByText('Reading sleep activity…')).toBeTruthy()
     expect(screen.queryByText('No automatic idle-sleep assertions reported.')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Refresh sleep activity' }).disabled).toBe(true)
+    expect(screen.getByRole('button', { name: 'Refreshing sleep activity' }).disabled).toBe(true)
     rerender(<SleepAssertionsPanel observation={observed(empty)} />)
     expect(screen.getByText('No automatic idle-sleep assertions reported.')).toBeTruthy()
     expect(screen.getByText('No system-sleep assertions reported.')).toBeTruthy()
@@ -67,7 +67,9 @@ describe('Keeping Your Mac Awake presentation', () => {
     rerender(<SleepAssertionsPanel observation={{ ...observation, status: 'failure', error }} />)
     expect(screen.getByText(`${message} Last successful observation — stale.`)).toBeTruthy()
     expect(screen.getByText('Recording a session')).toBeTruthy()
-    expect(screen.getByText(/Last updated/).querySelector('time').dateTime).toBe('2026-11-16T12:30:00.000Z')
+    expect(screen.getByText('Worker was asking macOS to delay automatic idle sleep.')).toBeTruthy()
+    expect(screen.queryByText(/Worker is asking/)).toBeNull()
+    expect(screen.getByText(/Last updated/).closest('time').dateTime).toBe('2026-11-16T12:30:00.000Z')
   })
 
   it('disables refresh and explains the session pause while identifying any retained observation as stale', () => {
@@ -90,8 +92,9 @@ describe('Keeping Your Mac Awake presentation', () => {
     const observation = { ...observed({ ...empty, processes: [process(930, 'idle', 'Uploading a draft')] }), status: 'loading', error: 'failed' }
     render(<SleepAssertionsPanel observation={observation} />)
     expect(screen.getByText('Could not read sleep activity. Last successful observation — stale.')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Refresh sleep activity' }).disabled).toBe(true)
-    expect(screen.getByText('Refreshing…')).toBeTruthy()
+    const refreshing = screen.getByRole('button', { name: 'Refreshing sleep activity' })
+    expect(refreshing.disabled).toBe(true)
+    expect(refreshing.getAttribute('aria-busy')).toBe('true')
     expect(screen.getByText('Uploading a draft')).toBeTruthy()
   })
 
