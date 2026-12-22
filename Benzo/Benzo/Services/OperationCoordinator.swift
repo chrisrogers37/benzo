@@ -8,6 +8,11 @@ enum ConflictChoice { case keepCurrent, restoreOriginal }
 final class OperationCoordinator {
     private(set) var state: ControlState = .checking
     private(set) var conflicts: [RecoveryConflict] = []
+    // Keep prior evidence through a failed read, but only offer choices after
+    // the latest reconciliation has saved and published a fresh observation.
+    private var conflictReadSucceeded = false
+    var conflictsAreCurrent: Bool { conflictReadSucceeded && !admitted }
+    private(set) var selectionAlreadyMatched = false
     private(set) var unavailable: [SleepSetting: String] = [:]
     private(set) var executionUncertain = false
     var hasSession: Bool { journal.map { $0.resolvedAt == nil } ?? false }
@@ -144,8 +149,10 @@ final class OperationCoordinator {
                 guard targets.allSatisfy({ readback.value(for: $0.cell) == $0.value }) else {
                     throw invalid("Final readback differs from the frozen selection.")
                 }
-                if cells.isEmpty { try finishResolved() }
-                else { publish(.activeVerified(now())) }
+                if cells.isEmpty {
+                    try finishResolved()
+                    selectionAlreadyMatched = true
+                } else { publish(.activeVerified(now())) }
             } catch {
                 await recoverFailedOperation(plan, cause: error)
             }
@@ -391,6 +398,7 @@ final class OperationCoordinator {
     private func begin() -> Bool {
         guard !admitted else { return false }
         admitted = true
+        selectionAlreadyMatched = false
         return true
     }
 
@@ -402,7 +410,11 @@ final class OperationCoordinator {
         onChange?()
     }
 
-    private func publish(_ value: ControlState) { state = value; onChange?() }
+    private func publish(_ value: ControlState, currentConflicts: Bool = false) {
+        conflictReadSucceeded = currentConflicts
+        state = value
+        onChange?()
+    }
     private func fail(_ error: Error) {
         if reportedSleep?.request != nil { reportedSleep?.outcome = .unknown }
         publish(.recoveryRequired(error.localizedDescription))
@@ -507,7 +519,7 @@ final class OperationCoordinator {
         if !current.cells.contains(where: \.owned) {
             try finishResolved()
         } else if !conflicts.isEmpty {
-            publish(.recoveryRequired("Some settings differ from the last verified Benzo values. Choose Keep Current, Restore Recorded Original, or defer and keep the evidence."))
+            publish(.recoveryRequired("Some settings differ from the last verified Benzo values. Choose Keep Current, Restore Recorded Original, or defer and keep the evidence."), currentConflicts: true)
         } else {
             let targets = try targetValues(current.selectedSettings.compactMap(SleepSetting.init(rawValue:)), profiles: current.profiles)
             let applied = current.operation.map { operation in

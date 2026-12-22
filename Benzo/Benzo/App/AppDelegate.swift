@@ -215,7 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             return true
         }
 
-        image.isTemplate = false
+        image.isTemplate = !active
         button.image = image
     }
 
@@ -225,8 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         } else {
             // Detect ⌥-click for diagnostics
             let optionHeld = NSEvent.modifierFlags.contains(.option)
-            viewModel.showHelperSetup = false
-            viewModel.showDiagnostics = optionHeld
+            viewModel.preparePopover(diagnostics: optionHeld)
             openPopover()
         }
     }
@@ -249,7 +248,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func closePopover() {
         updateViewModel.cancelCheck()
-        viewModel.closeDiagnostics()
+        viewModel.popoverClosed()
         sleepAssertions.setPopoverVisible(false)
         popover.performClose(nil)
         if let monitor = eventMonitor {
@@ -260,7 +259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func popoverDidClose(_ notification: Notification) {
         updateViewModel.cancelCheck()
-        viewModel.closeDiagnostics()
+        viewModel.popoverClosed()
         sleepAssertions.setPopoverVisible(false)
     }
 }

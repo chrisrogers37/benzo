@@ -1,131 +1,111 @@
 import SwiftUI
 
 struct SetupView: View {
-    let readiness: HelperReadiness
-    let isBusy: Bool
-    let canReplaceHelper: Bool
-    let canRemoveHelper: Bool
-    let error: String?
-    let recoveryMessage: String?
-    var needsSleepAccessUpdate = false
-    let onRegister: () -> Void
-    let onAuthorize: () -> Void
-    let onReplace: () -> Void
-    let onRemove: () -> Void
-    let onRefresh: () -> Void
+    @ObservedObject var viewModel: BenzoViewModel
     let onBack: () -> Void
     @State private var confirmingRemoval = false
     @State private var showingManagement = false
 
+    private var readiness: HelperReadiness { viewModel.helperReadiness }
+    private var busy: Bool { viewModel.isRefreshingHelper || viewModel.isPerformingHelperSetup }
+    private var initialSetup: Bool {
+        readiness == .notInstalled || readiness == .requiresApproval || readiness == .needsOwnerAuthorization
+    }
+
     var body: some View {
-        VStack(spacing: 16) {
-            Spacer()
-
-            Text("💊")
-                .font(.system(size: 36))
-
-            Text(readiness.title)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundColor(BenzoTheme.text)
+        VStack(alignment: .leading, spacing: 13) {
+            Image(systemName: readiness == .ready ? "checkmark.shield" : "lock")
+                .font(.system(size: 24)).accessibilityHidden(true)
+            Text(initialSetup ? "One approval for this account" : readiness.title)
+                .font(BenzoTheme.title).tracking(-0.7)
                 .accessibilityAddTraits(.isHeader)
-
-            Text(readiness.message)
-                .font(.system(size: 12))
-                .foregroundColor(BenzoTheme.textMuted)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 20)
-
-            if let recoveryMessage {
-                Text(recoveryMessage)
-                    .font(.system(size: 12))
-                    .foregroundColor(BenzoTheme.text)
-                    .multilineTextAlignment(.center)
+            if initialSetup {
+                Text("Administrator approval installs a limited command to apply and restore settings and request sleep.")
+                Text("Other programs in this account can also run those commands. Changes affect everyone on this Mac.")
+                Text("You can remove access after restoring your settings.")
+                    .foregroundColor(BenzoTheme.textMuted)
+            } else {
+                Text(readiness.message)
             }
-
-            if needsSleepAccessUpdate {
-                Text("Update power access to enable Sleep Now and its timer.")
-                    .font(.system(size: 12))
-                    .foregroundColor(BenzoTheme.text)
-                    .multilineTextAlignment(.center)
+            if viewModel.hasSession && !viewModel.hasHelperAccess {
+                Text(BenzoViewModel.helperRecoveryReason).foregroundColor(BenzoTheme.errorText)
+            } else if viewModel.needsRecovery {
+                Text(viewModel.controlState.message)
             }
-
-            if let error {
-                Text(error)
-                    .font(.system(size: 12))
-                    .foregroundColor(BenzoTheme.errorText)
-                    .multilineTextAlignment(.center)
+            if viewModel.needsSleepAccessUpdate {
+                Text("Update power access to enable Sleep now and its timer.")
             }
-
+            if let error = viewModel.helperSetupError {
+                Text(error).foregroundColor(BenzoTheme.errorText)
+            }
+            if busy {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text(viewModel.isPerformingHelperSetup ? "Waiting for power access…" : "Checking power access…")
+                }.accessibilityElement(children: .combine)
+            }
+            PaperRule()
             if readiness == .ready {
                 DisclosureGroup("Advanced", isExpanded: $showingManagement) {
-                    VStack(spacing: 12) { powerAccessActions }
-                        .padding(.top, 12)
+                    VStack(alignment: .leading, spacing: 12) { actions }.padding(.top, 12)
                 }
-                .font(.system(size: 12))
-                .tint(BenzoTheme.accentControl)
+                .font(BenzoTheme.heading)
             } else {
-                powerAccessActions
+                actions
             }
-
-            Button("Check Again", action: onRefresh)
-                .buttonStyle(.plain)
-                .foregroundColor(BenzoTheme.accentControl)
-                .disabled(isBusy)
-            Button(readiness == .ready ? "Done" : "Back", action: onBack)
-                .buttonStyle(.plain)
-                .foregroundColor(BenzoTheme.accentControl)
-
-            if isBusy { ProgressView().controlSize(.small).accessibilityLabel("Checking power access") }
-
-            Spacer()
+            Button("Check again") { Task { await viewModel.refreshHelperReadiness() } }
+                .buttonStyle(PaperButton(.link)).disabled(busy)
+            if readiness == .ready {
+                Button("Done", action: onBack).buttonStyle(PaperButton())
+            } else if initialSetup {
+                Button("Use diagnostics only") {
+                    viewModel.showHelperSetup = false
+                    viewModel.showDiagnostics = true
+                }
+                .buttonStyle(PaperButton(.link)).disabled(busy)
+            }
         }
-        .padding(20)
-        .frame(width: 320)
-        .background(BenzoTheme.surface)
-        .onAppear { if needsSleepAccessUpdate { showingManagement = true } }
+        .lineSpacing(3)
+        .padding(.vertical, 20)
+        .onAppear { if viewModel.needsSleepAccessUpdate { showingManagement = true } }
+        .onChange(of: viewModel.needsSleepAccessUpdate) { needed in
+            if needed { showingManagement = true }
+        }
     }
 
     @ViewBuilder
-    private var powerAccessActions: some View {
-        if readiness.supportsRepair, !canReplaceHelper, !isBusy {
-            Text(BenzoViewModel.helperReplacementBlockedReason)
-                .font(.system(size: 12))
-                .foregroundColor(BenzoTheme.text)
-                .multilineTextAlignment(.center)
+    private var actions: some View {
+        if readiness.supportsRepair && !viewModel.canReplaceHelper && !busy {
+            Text(BenzoViewModel.helperReplacementBlockedReason).font(BenzoTheme.small)
         }
 
-        Group {
-            switch readiness {
-            case .notInstalled, .requiresApproval: Button("Set Up Power Access", action: onRegister)
-            case .needsOwnerAuthorization: Button("Set Up Power Access", action: onAuthorize)
-            case .ready, .unavailable(.incompatible), .unavailable(.connection):
-                Button("Repair / Update Power Access", action: onReplace).disabled(!canReplaceHelper)
-            default: EmptyView()
+        if initialSetup {
+            Button("Set up power access") {
+                Task {
+                    if readiness == .needsOwnerAuthorization { await viewModel.authorizeCurrentAccount() }
+                    else { await viewModel.registerHelper() }
+                }
             }
+            .buttonStyle(PaperButton()).disabled(busy)
+        } else if readiness.supportsRepair {
+            Button("Repair / update power access") { Task { await viewModel.replaceHelper() } }
+                .buttonStyle(PaperButton())
+                .disabled(!viewModel.canReplaceHelper || busy)
         }
-        .buttonStyle(.borderedProminent)
-        .tint(BenzoTheme.accentControl)
-        .foregroundColor(.white)
-        .disabled(isBusy)
 
         if readiness == .ready || readiness == .unavailable(.incompatible) {
-            if !canRemoveHelper, !isBusy {
-                Text(BenzoViewModel.helperRemovalBlockedReason)
-                    .font(.system(size: 12))
-                    .foregroundColor(BenzoTheme.text)
-                    .multilineTextAlignment(.center)
+            if !viewModel.canRemoveHelper && !busy {
+                Text(BenzoViewModel.helperRemovalBlockedReason).font(BenzoTheme.small)
             }
-            Button("Remove Power Access") { confirmingRemoval = true }
-                .buttonStyle(.plain)
-                .foregroundColor(BenzoTheme.accentControl)
-                .disabled(!canRemoveHelper || isBusy)
+            Button("Remove power access…") { confirmingRemoval = true }
+                .buttonStyle(PaperButton(.link))
+                .disabled(!viewModel.canRemoveHelper || busy)
                 .confirmationDialog("Remove Benzo’s power access?", isPresented: $confirmingRemoval, titleVisibility: .visible) {
-                    Button("Remove Power Access", role: .destructive, action: onRemove)
+                    Button("Remove power access", role: .destructive) { Task { await viewModel.removeHelper() } }
                     Button("Cancel", role: .cancel) {}
                 } message: {
                     Text("This removes Benzo’s power tool and permission to run it. Setup will be needed to change settings again. Your account and recovery records are retained.")
                 }
         }
     }
-
 }

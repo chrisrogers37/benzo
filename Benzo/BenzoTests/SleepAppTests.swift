@@ -13,6 +13,201 @@ final class SleepAppTests: XCTestCase {
         return (harness, viewModel)
     }
 
+    func testWelcomeAndLastChangeHaveNoImplicitDiagnosticOrPowerActions() async {
+        let harness = FakeDependencies()
+        let viewModel = harness.makeViewModel(startupPolicy: .manual)
+        viewModel.preparePopover(diagnostics: false)
+        XCTAssertEqual(viewModel.panel, .home)
+        XCTAssertFalse(viewModel.canToggleMaster)
+        XCTAssertFalse(viewModel.canSleep)
+        XCTAssertEqual(harness.transport.captureCalls, 0)
+
+        harness.helperSetup.readiness = .notInstalled
+        await viewModel.reconcile()
+        viewModel.panel = .power
+        XCTAssertFalse(viewModel.canToggleMaster)
+        viewModel.panel = .lastChange
+        XCTAssertEqual(viewModel.settingsSessionSummary.status, "No changes recorded")
+        viewModel.popoverClosed()
+
+        XCTAssertTrue(harness.backgroundQueue.isEmpty)
+        XCTAssertEqual(harness.diagnosticCalls, 0)
+        XCTAssertTrue(harness.transport.writes.isEmpty)
+        XCTAssertTrue(harness.login.calls.isEmpty)
+        XCTAssertTrue(harness.preferences.writes.isEmpty)
+        XCTAssertEqual(harness.helperSetup.calls, ["refresh"])
+    }
+
+    func testReturnedReportLivesOnlyWithinAnExplicitPopoverVisit() async {
+        let harness = FakeDependencies()
+        let viewModel = harness.makeViewModel()
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        var last = SleepSession(sleepTime: start, batteryAtSleep: nil)
+        last.wake = ReportedWake(date: start.addingTimeInterval(27_900), kind: .fullWake,
+                                 reason: "EC.LidOpen", battery: nil, pairedSleepID: last.id)
+        let earlier = SleepSession(sleepTime: start.addingTimeInterval(-3600), batteryAtSleep: nil)
+        harness.sleepResult = .success(.init(sessions: [last, earlier], lastWake: last.wake))
+        viewModel.preparePopover(diagnostics: true)
+        XCTAssertTrue(viewModel.showDiagnostics)
+        viewModel.loadDiagnostics()
+        await harness.runBackgroundQueue()
+        harness.runMainQueue()
+        XCTAssertNil(viewModel.lastSleep)
+        viewModel.returnFromDiagnostics()
+        XCTAssertFalse(viewModel.showDiagnostics)
+        XCTAssertEqual(viewModel.panel, .home)
+        XCTAssertEqual(viewModel.lastSleep?.id, last.id)
+        XCTAssertEqual(viewModel.lastSleep?.pairedWake?.displayReason, "Lid opened")
+        XCTAssertEqual(viewModel.lastSleep?.formattedDuration, "7h 45m")
+        guard case .idle = viewModel.sleepData, case .idle = viewModel.usbDevices,
+              case .idle = viewModel.observedSettings else { return XCTFail("Full diagnostics retained") }
+        XCTAssertEqual(harness.diagnosticCalls, 3)
+        viewModel.popoverClosed()
+        XCTAssertNil(viewModel.lastSleep)
+        viewModel.preparePopover(diagnostics: true)
+        viewModel.loadDiagnostics()
+        await harness.runBackgroundQueue()
+        viewModel.popoverClosed()
+        harness.runMainQueue()
+        viewModel.returnFromDiagnostics()
+        XCTAssertNil(viewModel.lastSleep)
+    }
+
+    func testNewReadDropsPriorSummaryEvenWhenResultFailedOrEmpty() async {
+        let harness = FakeDependencies()
+        let viewModel = harness.makeViewModel()
+        let session = SleepSession(sleepTime: Date(timeIntervalSinceReferenceDate: 0), batteryAtSleep: nil)
+        for result: Result<SleepReadPayload, DiagnosticReadError> in [
+            .success(.init(sessions: [session], lastWake: nil)),
+            .failure(.malformedFormat),
+            .success(.init(sessions: [], lastWake: nil))
+        ] {
+            harness.sleepResult = result
+            viewModel.showDiagnostics = true
+            viewModel.loadDiagnostics()
+            XCTAssertNil(viewModel.lastSleep)
+            await harness.runBackgroundQueue()
+            harness.runMainQueue()
+            viewModel.returnFromDiagnostics()
+            let expected = try? result.get().sessions.first?.id
+            XCTAssertEqual(viewModel.lastSleep?.id, expected)
+        }
+    }
+
+    func testHomeDoesNotPairIndependentOrMaintenanceWake() {
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        var session = SleepSession(sleepTime: start, batteryAtSleep: nil)
+        for (kind, id, seconds): (ReportedWake.Kind, UUID?, TimeInterval) in [
+            (.fullWake, nil, 60), (.fullWake, UUID(), 60), (.darkWake, session.id, 60),
+            (.fullWake, session.id, 0), (.fullWake, session.id, -30)
+        ] {
+            session.wake = ReportedWake(date: start.addingTimeInterval(seconds), kind: kind,
+                                        reason: "RTC", battery: nil, pairedSleepID: id)
+            XCTAssertNil(session.pairedWake)
+        }
+    }
+
+    func testOpeningWithATimerOrRecoveryPrioritizesPowerWithoutDispatching() async {
+        let harness = FakeDependencies()
+        let viewModel = harness.makeViewModel()
+        await viewModel.reconcile()
+        await viewModel.toggleMaster()
+        viewModel.scheduleSleep(minutes: 15)
+        viewModel.popoverClosed()
+        harness.scheduler.advance(seconds: 28)
+        viewModel.preparePopover(diagnostics: false)
+        XCTAssertEqual(viewModel.panel, .power)
+        XCTAssertEqual(viewModel.sleepRemainingSeconds, 872)
+
+        viewModel.preparePopover(diagnostics: true)
+        XCTAssertTrue(viewModel.showDiagnostics)
+        viewModel.returnFromDiagnostics()
+        XCTAssertEqual(viewModel.panel, .home)
+        XCTAssertEqual(viewModel.sleepRemainingSeconds, 872)
+
+        harness.transport.values["hibernatemode"] = 0
+        await viewModel.reconcile()
+        viewModel.popoverClosed()
+        viewModel.preparePopover(diagnostics: false)
+        XCTAssertTrue(viewModel.needsRecovery)
+        XCTAssertEqual(viewModel.panel, .power)
+        XCTAssertFalse(viewModel.canToggleMaster)
+        XCTAssertFalse(viewModel.canSleep)
+        XCTAssertNil(viewModel.sleepRemainingSeconds)
+        XCTAssertTrue(harness.transport.sleepRequests.isEmpty)
+    }
+
+    func testFailedRecoveryRefreshRetainsEvidenceWithoutOfferingStaleChoices() async {
+        let harness = FakeDependencies()
+        let viewModel = harness.makeViewModel()
+        await viewModel.reconcile()
+        await viewModel.toggleMaster()
+        harness.transport.values["hibernatemode"] = 0
+        await viewModel.reconcile()
+        let prior = viewModel.conflicts
+        guard let conflict = prior.first else { return XCTFail("Expected a conflict") }
+        XCTAssertTrue(viewModel.conflictsAreCurrent)
+        let writes = harness.transport.writes
+
+        harness.transport.captureError = RecoveryEvidenceError.invalid("Could not read power settings.")
+        await viewModel.reconcile()
+        XCTAssertTrue(viewModel.needsRecovery)
+        XCTAssertEqual(viewModel.controlState.message, "Could not read power settings.")
+        XCTAssertFalse(viewModel.conflictsAreCurrent)
+        XCTAssertEqual(viewModel.conflicts, prior)
+        XCTAssertFalse(viewModel.canRestore)
+        XCTAssertFalse(viewModel.canSleep)
+
+        harness.transport.captureError = nil
+        await viewModel.resolveConflict(conflict, choice: .restoreOriginal)
+        await viewModel.resolveConflict(conflict, choice: .keepCurrent)
+        XCTAssertFalse(viewModel.conflictsAreCurrent)
+        await viewModel.reconcile()
+        XCTAssertTrue(viewModel.conflictsAreCurrent)
+        XCTAssertEqual(viewModel.conflicts, prior)
+        XCTAssertEqual(harness.transport.writes, writes)
+    }
+
+    func testSleepUpgradeAllowsSettingsAndNoOpOnlyAppearsAfterSuccessfulReadback() async {
+        let harness = FakeDependencies()
+        harness.transport.values = ["powernap": 0, "womp": 0]
+        harness.helperSetup.supportsSleep = false
+        let viewModel = harness.makeViewModel()
+        await viewModel.reconcile()
+        XCTAssertTrue(viewModel.needsSleepAccessUpdate)
+        XCTAssertTrue(viewModel.canReplaceHelper)
+        XCTAssertTrue(viewModel.canToggleMaster)
+        XCTAssertFalse(viewModel.selectionAlreadyMatched)
+        await viewModel.toggleMaster()
+        XCTAssertEqual(viewModel.controlState, .off)
+        XCTAssertTrue(viewModel.selectionAlreadyMatched)
+        XCTAssertTrue(harness.transport.writes.isEmpty)
+
+        viewModel.toggleSetting(.disableNetworkWake)
+        XCTAssertFalse(viewModel.selectionAlreadyMatched)
+        harness.transport.captureError = RecoveryEvidenceError.invalid("Read failed.")
+        await viewModel.toggleMaster()
+        XCTAssertTrue(viewModel.needsRecovery)
+        XCTAssertFalse(viewModel.selectionAlreadyMatched)
+        XCTAssertTrue(harness.transport.writes.isEmpty)
+    }
+
+    func testCancelFromHomeKeepsActiveSettingsAndReportsCancellation() async {
+        let harness = FakeDependencies()
+        let viewModel = harness.makeViewModel()
+        await viewModel.reconcile()
+        await viewModel.toggleMaster()
+        viewModel.scheduleSleep(minutes: 5)
+        viewModel.panel = .home
+        viewModel.cancelScheduledSleep()
+        harness.scheduler.advance(seconds: 301)
+        XCTAssertNil(viewModel.sleepRemainingSeconds)
+        XCTAssertEqual(viewModel.sleepMessage, "Sleep timer canceled.")
+        XCTAssertTrue(viewModel.isActive)
+        XCTAssertEqual(viewModel.panel, .home)
+        XCTAssertTrue(harness.transport.sleepRequests.isEmpty)
+    }
+
     func testSleepRecapHidesPreviousOutcomeDuringEvidenceRefresh() async {
         let (harness, viewModel) = await activeHarness()
         await harness.coordinator.requestSleep { true }
@@ -47,6 +242,7 @@ final class SleepAppTests: XCTestCase {
         await coordinator.restore()
         let closed = coordinator.settingsSessionSummary
         XCTAssertEqual(closed.phase, .resolved)
+        XCTAssertEqual(closed.status, "1 value matches original")
         XCTAssertEqual(closed.date, harness.store.receipt?.resolvedAt)
         XCTAssertEqual(closed.settings, [.init(cell: networkWake, original: 1, recorded: 1)])
 
@@ -74,6 +270,7 @@ final class SleepAppTests: XCTestCase {
         await coordinator.restore()
         let closed = coordinator.settingsSessionSummary
         XCTAssertEqual(closed.phase, .resolved)
+        XCTAssertEqual(closed.status, "Recorded differences")
         XCTAssertEqual(closed.settings.first { $0.cell == hibernate },
                        .init(cell: hibernate, original: 3, recorded: 0))
         XCTAssertEqual(closed.settings.first { $0.cell.key == .womp }?.recorded, 1)

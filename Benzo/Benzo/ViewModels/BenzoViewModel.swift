@@ -14,6 +14,8 @@ final class BenzoViewModel: ObservableObject {
 
     @Published private(set) var controlState: ControlState = .checking
     @Published private(set) var conflicts: [RecoveryConflict] = []
+    var conflictsAreCurrent: Bool { dependencies.coordinator.conflictsAreCurrent }
+    @Published private(set) var selectionAlreadyMatched = false
     @Published private(set) var unavailableSettings: [SleepSetting: String] = [:]
     @Published private(set) var executionUncertain = false
     @Published private(set) var hasSession = false
@@ -53,6 +55,11 @@ final class BenzoViewModel: ObservableObject {
     @Published private(set) var supportsSleep = false
     @Published var errorMessage: String?
 
+    enum Panel { case home, power, lastChange }
+    @Published var panel: Panel = .home
+    // Only the most recent sleep entry may return to Home. Discard the rest of
+    // the report on Back and discard this entry when the popover closes.
+    @Published private(set) var lastSleep: SleepSession?
     @Published var showDiagnostics = false {
         didSet { if !showDiagnostics { closeDiagnostics() } }
     }
@@ -239,6 +246,7 @@ final class BenzoViewModel: ObservableObject {
     }
 
     func reconcile() async {
+        selectionAlreadyMatched = false
         await dependencies.coordinator.reconcile()
         await refreshHelperReadiness()
     }
@@ -260,6 +268,7 @@ final class BenzoViewModel: ObservableObject {
     }
 
     func toggleMaster() async {
+        selectionAlreadyMatched = false
         cancelScheduledSleep()
         errorMessage = nil
         guard requireHelperAccess() else { return }
@@ -268,7 +277,10 @@ final class BenzoViewModel: ObservableObject {
             guard requireHelperAccess() else { return }
         }
         if isActive { await dependencies.coordinator.restore() }
-        else if controlState == .off { await dependencies.coordinator.apply(settings: selectedSettings) }
+        else if controlState == .off {
+            await dependencies.coordinator.apply(settings: selectedSettings)
+            selectionAlreadyMatched = dependencies.coordinator.selectionAlreadyMatched
+        }
         await refreshHelperReadiness()
     }
 
@@ -282,6 +294,7 @@ final class BenzoViewModel: ObservableObject {
             errorMessage = unavailableSettings[setting]
             return
         }
+        selectionAlreadyMatched = false
         settingStates[setting] = !(settingStates[setting] ?? false)
         dependencies.preferences.set(Dictionary(uniqueKeysWithValues: settingStates.map { ($0.key.rawValue, $0.value) }),
                                      forKey: BenzoPreferenceKey.settingStates)
@@ -302,6 +315,7 @@ final class BenzoViewModel: ObservableObject {
     }
 
     func resolveConflict(_ conflict: RecoveryConflict, choice: ConflictChoice) async {
+        guard conflictsAreCurrent, conflicts.contains(conflict) else { return }
         cancelScheduledSleep()
         guard !isPreparingToQuit else { errorMessage = Self.quitInProgressReason; return }
         if choice == .restoreOriginal, !requireHelperAccess() { return }
@@ -332,6 +346,29 @@ final class BenzoViewModel: ObservableObject {
 
     // AppKit owns the terminateLater / Retry / Stay Open / Quit Anyway decision.
     func quit() { dependencies.terminate() }
+
+    var needsRecovery: Bool {
+        if case .recoveryRequired = controlState { return true }
+        return false
+    }
+
+    func preparePopover(diagnostics: Bool) {
+        showHelperSetup = false
+        panel = (isActive || needsRecovery || hasSession) ? .power : .home
+        showDiagnostics = diagnostics
+    }
+
+    func returnFromDiagnostics() {
+        if case .success(let report) = sleepData { lastSleep = report.sessions.first }
+        showDiagnostics = false
+        panel = .home
+    }
+
+    func popoverClosed() {
+        selectionAlreadyMatched = false
+        closeDiagnostics()
+        lastSleep = nil
+    }
 
     func loadDiagnostics() {
         guard !diagnosticVisitActive else { return }
@@ -372,6 +409,7 @@ final class BenzoViewModel: ObservableObject {
         guard diagnosticVisitActive, !sleepData.isLoading else { return }
         sleepReadGeneration += 1
         let generation = sleepReadGeneration
+        lastSleep = nil
         sleepData = .loading
         let dependencies = self.dependencies
         dependencies.runInBackground { [weak self] in
@@ -385,6 +423,7 @@ final class BenzoViewModel: ObservableObject {
 
     private func publishControlState() {
         controlState = dependencies.coordinator.state
+        if needsRecovery || isActive { panel = .power }
         conflicts = dependencies.coordinator.conflicts
         unavailableSettings = dependencies.coordinator.unavailable
         executionUncertain = dependencies.coordinator.executionUncertain

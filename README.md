@@ -7,7 +7,8 @@ Benzo adjusts selected `pmset` sleep and wake settings. A configured value does 
 ## Current behavior
 
 - **Published v0.4.0** supports manual apply and restore, Diagnostics and a manual
-  update check. Sleep Now is disabled in this release.
+  update check. Its panel opens on the settings switch, with **Manage Power Access**
+  below the disabled **Sleep Now** button.
 - **0.5.0 development source** adds Sleep Now and a cancelable 5/15/30/60-minute
   countdown for a verified active session. Diagnostics adds the Last Sleep and
   Last Change recap, live sleep activity and updated USB reporting. An installed
@@ -17,6 +18,22 @@ Benzo adjusts selected `pmset` sleep and wake settings. A configured value does 
   [live sleep observations](docs/live-sleep-assertions.md) and
   [USB reporting](docs/diagnostics-readback.md) for validation details.
 
+### Using the 0.5.0 development preview
+
+Click the pill in the menu bar. Choose **View diagnostics** or Option-click the
+pill to see what macOS reported, without setting up power access. Choose **Back**
+to see the latest sleep on the home screen if one was reported. The report clears
+when you close the panel. **Awake now** shows current requests to delay sleep.
+Expand **Activity details** for the individual processes. **Last change** shows
+the separate record of your power settings.
+
+Open **Power settings** to choose changes. For first-time setup, choose **Review
+power access** on the home screen or in Power settings. The **…** menu includes
+Manage power access, Launch at login, Check for updates and Quit. If a settings
+session or recovery is active, clicking the pill takes you directly to it. A
+countdown keeps running when you close the panel. Reopen it and choose **Cancel
+timer** to stop the countdown.
+
 The current source implements a manual apply-and-restore workflow. Choices are
 editable only when no unresolved session or recovery evidence exists. Apply
 captures the reported per-profile originals before writing exact selected
@@ -25,8 +42,9 @@ Settings**, or quitting attempts to restore those captured values. If everything
 already matches the selected values, Benzo stays Off because there is nothing to
 restore.
 
-If a setting changes unexpectedly, recovery offers Keep Current, Restore
-Recorded Original Anyway, or Defer while retaining the evidence. A same-boot
+If a setting changes unexpectedly, choose **Keep current value** to stop managing
+that value, **Restore original…** to review and confirm an overwrite, or **Decide
+later** to leave the conflict open with its evidence intact. A same-boot
 uncertain command blocks further writes even when a later read matches. A
 verified later boot permits reconciliation of the evidence without issuing a new
 power command to change settings or request sleep. If quit-time restoration fails,
@@ -41,8 +59,8 @@ every native acceptance case; see the [acceptance record](docs/account-free-acce
 [remediation plan](documentation/planning/tech_debt/benzo-remediation_2026-11-02/00_TECH_DEBT.md)
 and [recovery plan](documentation/planning/tech_debt/benzo-remediation_2026-11-02/02_recovery-engine.md).
 
-**Manage Power Access**, below the Sleep Now button, opens setup for the
-Mac account using Benzo. **Set Up Power Access** requests one administrator
+**Manage power access** opens setup for the Mac account using Benzo.
+**Set up power access** requests one administrator
 approval. It installs a finite, one-shot power command and a rule for that account; no daemon or background service is installed. Ordinary On, Off and
 quit use the retained grant without another administrator prompt. Programs running
 as that account can invoke the same limited commands; this is account-level
@@ -99,9 +117,9 @@ what Benzo stores on your Mac and what the website does.
 
 - **Manual settings** — choose available settings before applying; selections freeze for the session
 - **Captured originals** — Off, Restore Settings and quit attempt to restore the exact pre-Benzo values recorded per profile
-- **Conflict recovery** — Keep Current, Restore Recorded Original Anyway, or Defer retains explicit recovery choices
+- **Conflict recovery** — keep the current value, restore the recorded original or defer the decision
 - **Sleep Now and countdown** — the 0.5.0 preview requires an active, verified settings session and sleep-capable power access. A countdown can be canceled and never rearms on restart.
-- **Diagnostics** — use the Diagnostics button or Option-click the menu bar icon to inspect reported sleep sessions, wake reasons, USB devices and current settings. Diagnostics is available before power setup. The 0.5.0 preview also shows active sleep assertions from apps and system services while Diagnostics is visible. These observations have no effect on power settings or Sleep Now.
+- **Diagnostics** — open Diagnostics or Option-click the menu bar icon to inspect reported sleep sessions, wake reasons, USB devices and current settings. Diagnostics is available before power setup. The 0.5.0 preview also shows active sleep assertions from apps and system services while Diagnostics is visible. These observations have no effect on power settings or Sleep Now.
 - **Sleep and settings recap** — Last Sleep shows the latest macOS-reported interval and flags missing or independent wake evidence. Last Change shows the recorded values for the latest Benzo settings session, alongside a saved sleep-request outcome for that session when available. A recorded value describes the session evidence. Current Settings shows the separate macOS readback.
 - **Account-specific setup** — the command checks the setup account's UID and persistent local account identity; another account cannot inherit access by reusing a user ID
 - **Manual update check** — Check for Updates validates stable release metadata from
