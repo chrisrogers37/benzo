@@ -1,1 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text y=".9em" font-size="90">💊</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <g transform="rotate(-20 32 32)" stroke="#211921" stroke-width="4">
+    <rect x="4" y="14" width="56" height="36" rx="18" fill="#fffaf0" />
+    <path d="M4 32h56a18 18 0 0 1-18 18H22A18 18 0 0 1 4 32Z" fill="#e5709a" stroke-width="3" />
+  </g>
+</svg>

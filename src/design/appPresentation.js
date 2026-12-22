@@ -12,10 +12,19 @@ export const settingOptions = [
 export const appPresentation = {
   version: 'v0.5.0',
   menu: { name: 'Benzo menu', hint: 'Click to open or close. Option-click when closed for diagnostics.', finder: 'Finder', wifi: 'Wi-Fi', time: '9:41 AM' },
+  home: {
+    welcome: 'How did your Mac sleep?',
+    introduction: 'Check sleep and wake activity right away. Diagnostics works without administrator access.',
+    diagnostics: 'Open diagnostics', firstDiagnostics: 'View diagnostics',
+    settings: 'Power settings', more: 'More options', access: 'Review power access',
+    changing: 'Changing power settings', accessNote: 'To change settings for this Mac, set up power access with administrator approval.',
+    reason: 'Wake reason', lid: 'Lid opened',
+    matches: count => count === 1 ? '1 value matches original' : `${count} values match originals`,
+  },
   master: { apply: 'Apply selected settings', restore: 'Restore captured settings' },
   sleep: {
-    action: 'Sleep Now', timer: 'Sleep timer', cancel: 'Cancel sleep timer',
-    requesting: 'Requesting Sleep…', sent: 'Sleep request sent.',
+    action: 'Sleep now', timer: 'Sleep timer', cancel: 'Cancel timer',
+    requesting: 'Requesting sleep…', sent: 'Sleep request sent.',
     pending: 'Wait for the sleep request to finish before changing settings.',
     requiresActive: 'Apply your selected settings before requesting sleep.',
     requiresResolved: 'Resolve the current operation or recovery before requesting sleep.',
@@ -25,9 +34,9 @@ export const appPresentation = {
     help: 'Send a sleep request using your applied settings', timerHelp: 'Choose a sleep countdown',
   },
   recovery: {
-    titles: { checking: 'Checking Settings', off: 'Settings Are Off', applying: 'Applying Settings', activeVerified: 'Settings Applied', restoring: 'Restoring Settings', recoveryRequired: 'Recovery Required' },
+    titles: { checking: 'Checking Settings', off: 'Settings off', applying: 'Applying Settings', activeVerified: 'Settings applied', restoring: 'Restoring Settings', recoveryRequired: 'Recovery required' },
     messages: { checking: 'Checking your settings.', off: 'Benzo is off.', applying: 'Applying your selected settings.', activeVerified: 'Your selected settings are applied.', restoring: 'Restoring your previous settings.', recoveryRequired: 'Recovery requires review. Existing evidence is preserved.' },
-    evidence: { captured: 'Captured', simulatedProfile: 'AC Power (simulated Mac Mini)', original: 'Recorded original:', current: 'Observed now:', lastVerified: 'Last verified Benzo value:', none: 'none', race: 'Other tools can change settings after this observation.' },
+    evidence: { captured: 'Captured', simulatedProfile: 'AC power', original: 'Recorded original:', current: 'Observed now:', lastVerified: 'Last verified Benzo value:', none: 'Not recorded', race: 'Check again before choosing. Other tools can change this value.' },
     unsupported: 'This setting is unavailable because the target does not report every required key.',
     emptySelection: 'Select at least one available setting before applying.',
     failed: 'The operation could not be verified. Captured originals and your selection are preserved.',
@@ -43,36 +52,36 @@ export const appPresentation = {
   },
   options: 'Options',
   selectionBlocked: 'Resolve the current session or recovery before changing settings.',
-  footer: { login: 'Launch at Login', restore: 'Restore Settings', restoreHelp: 'Restore captured pre-Benzo settings. This does not reset macOS to Apple defaults.', quit: 'Quit', noBackup: 'Nothing to restore — apply a selected setting first.' },
+  footer: { login: 'Launch at login', restore: 'Restore settings', restoreHelp: 'Restore captured pre-Benzo settings. This does not reset macOS to Apple defaults.', quit: 'Quit Benzo', noBackup: 'Nothing to restore — apply a selected setting first.' },
   updates: {
-    check: 'Check for Updates…', checking: 'Checking…', release: 'View Release', releases: 'View Releases',
+    check: 'Check for updates…', checking: 'Checking…', release: 'View release', releases: 'View releases',
     current: version => `You're on the latest published release (${version}).`,
     available: version => `Benzo ${version} is available.`,
     ahead: 'No newer stable release found.', offline: "Couldn't check for updates. Try again.",
-    unavailable: 'Update check unavailable. Try later.', unknownVersion: "Couldn't compare this build. View Releases.",
+    unavailable: 'Update check unavailable. Try later.', unknownVersion: "Couldn't compare this build. View releases.",
     compatibility: "Compatibility isn't verified here. Review release requirements.",
     recovery: 'Resolve any recovery before replacing Benzo.',
     demoNotice: "Demo only — this would open Benzo's releases in your browser. No update was downloaded.",
   },
   setup: {
-    name: 'Benzo power access setup', entry: 'Manage Power Access', refresh: 'Check Again', back: 'Back', done: 'Done',
+    name: 'Benzo power access setup', entry: 'Manage power access', refresh: 'Check again', back: 'Back', done: 'Done',
     manage: 'Advanced',
     writeBlocked: 'Power access is needed to change settings. Open Power Access to complete setup.',
     recoveryBlocked: 'Settings may still be changed. Power access is needed to restore them. Your recovery record is retained.',
     replacementBlocked: 'Turn Benzo off and resolve any recovery before updating power access. If this copy cannot restore settings, use the previous Benzo release.',
     inProgress: 'Finish power access setup before changing settings or quitting Benzo.',
-    remove: 'Remove Power Access', removeTitle: 'Remove Benzo’s power access?', cancel: 'Cancel',
+    remove: 'Remove power access', removeTitle: 'Remove Benzo’s power access?', cancel: 'Cancel',
     removalBlocked: 'Turn Benzo off and resolve any recovery before removing power access.',
     removalConfirmation: 'This removes Benzo’s power tool and permission to run it. Setup will be needed to change settings again. Your account and recovery records are retained.',
     states: {
       checking: { title: 'Checking Power Access', message: 'Checking this account’s access to power settings.' },
-      notInstalled: { title: 'Set Up Power Access', message: 'One administrator approval lets this Mac account apply and restore Benzo’s supported power settings and request sleep. These actions affect everyone using this Mac.', action: 'Set Up Power Access', event: 'registerHelper' },
-      requiresApproval: { title: 'Set Up Power Access', message: 'One administrator approval lets this Mac account apply and restore Benzo’s supported power settings and request sleep. These actions affect everyone using this Mac.', action: 'Set Up Power Access', event: 'registerHelper' },
-      needsOwnerAuthorization: { title: 'Set Up Power Access', message: 'One administrator approval lets this Mac account apply and restore Benzo’s supported power settings and request sleep. These actions affect everyone using this Mac.', action: 'Set Up Power Access', event: 'authorizeCurrentAccount' },
-      ready: { title: 'Benzo Is Ready', message: 'Power access is set up for this Mac account.', action: 'Repair / Update Power Access', event: 'replaceHelper' },
+      notInstalled: { title: 'Set Up Power Access', message: 'One administrator approval lets this Mac account apply and restore Benzo’s supported power settings and request sleep. These actions affect everyone using this Mac.', action: 'Set up power access', event: 'registerHelper' },
+      requiresApproval: { title: 'Set Up Power Access', message: 'One administrator approval lets this Mac account apply and restore Benzo’s supported power settings and request sleep. These actions affect everyone using this Mac.', action: 'Set up power access', event: 'registerHelper' },
+      needsOwnerAuthorization: { title: 'Set Up Power Access', message: 'One administrator approval lets this Mac account apply and restore Benzo’s supported power settings and request sleep. These actions affect everyone using this Mac.', action: 'Set up power access', event: 'authorizeCurrentAccount' },
+      ready: { title: 'Benzo Is Ready', message: 'Power access is set up for this Mac account.', action: 'Repair / update power access', event: 'replaceHelper' },
       differentAccount: { title: 'Benzo Is Set Up for Another Account', message: 'Use the Mac account that completed setup. This account cannot change settings through Benzo.' },
-      connectionUnavailable: { title: 'Power Access Is Unavailable', message: 'Benzo couldn’t verify power access. Check again, or repair access after restoring any active settings.', action: 'Repair / Update Power Access', event: 'replaceHelper' },
-      incompatible: { title: 'Update Power Access', message: 'The installed power tool needs an update. Restore any active settings before updating power access.', action: 'Repair / Update Power Access', event: 'replaceHelper' },
+      connectionUnavailable: { title: 'Power Access Is Unavailable', message: 'Benzo couldn’t verify power access. Check again, or repair access after restoring any active settings.', action: 'Repair / update power access', event: 'replaceHelper' },
+      incompatible: { title: 'Update Power Access', message: 'The installed power tool needs an update. Restore any active settings before updating power access.', action: 'Repair / update power access', event: 'replaceHelper' },
       signingUnavailable: { title: 'Setup Is Unavailable in This Build', message: 'This copy of Benzo is missing a usable power tool. Install a complete Benzo app, then try setup again.' },
       executionUncertain: { title: 'Power Settings Need Recovery', message: 'An earlier settings change has not finished safely. Your recovery record is preserved. Check recovery before making further changes.' },
     },
@@ -80,7 +89,7 @@ export const appPresentation = {
   mainName: 'Benzo sleep controls',
   diagnostics: {
     assertions: {
-      title: 'Keeping Your Mac Awake',
+      title: 'Awake now',
       refresh: 'Refresh', refreshing: 'Refreshing…', loading: 'Reading sleep activity…', idle: 'Not checked',
       cadence: 'Updates every 5 seconds while Diagnostics is open.',
       explanation: 'Automatic idle-sleep prevention does not guarantee that Sleep Now is blocked.',
@@ -97,10 +106,10 @@ export const appPresentation = {
       kernelExplanation: 'Kernel reports are separate from app sleep-prevention assertions.',
     },
     name: 'Benzo diagnostics', title: 'Diagnostics', back: 'Back',
-    sessions: 'Recent Sleep Sessions', usb: 'Connected USB Devices', settings: 'Current Settings',
+    sessions: 'Sleep history', usb: 'Connected devices', settings: 'Current settings',
     loading: 'Loading...', sleepFailure: 'Could not read sleep history', sleepEmpty: 'No sleep sessions reported',
     lastSleep: {
-      title: 'Last Sleep', refresh: 'Refresh', refreshLabel: 'Refresh sleep history',
+      title: 'Last sleep', refresh: 'Refresh', refreshLabel: 'Refresh sleep history',
       errors: { unsupportedFormat: 'Sleep history format is unsupported', malformedFormat: 'Could not interpret sleep history', incompleteCapture: 'Sleep history was incomplete' },
       sleepReported: 'Sleep reported', wakeReported: 'Wake reported', lastWake: 'Last reported wake',
       wakeMissing: 'No wake reported', wakeUnpaired: 'Wake not paired in this report', sleepUnpaired: 'Sleep not paired in this report',
@@ -109,9 +118,9 @@ export const appPresentation = {
       wakeType: { wake: 'Wake', darkWake: 'DarkWake (maintenance wake)' },
     },
     lastChange: {
-      title: 'Last Change',
+      title: 'Last change',
       phase: { checking: 'Checking settings session…', applying: 'Applying settings…', restoring: 'Restoring settings…', recoveryRequired: 'Review required' },
-      active: 'Last verified', closed: 'Session closed', none: 'No settings session recorded',
+      active: 'Last verified', closed: 'Session closed', none: 'No changes recorded',
       empty: 'No recorded changes', match: 'Recorded values match originals', differences: 'Recorded differences',
       original: 'Original', recorded: 'Last recorded', missing: 'Not recorded',
       request: 'Sleep request', requestOutcome: { pending: 'Pending', sent: 'Sent', failed: 'Failed', notRun: 'Not run', unknown: 'Unknown' },
@@ -134,6 +143,12 @@ export function presentObservedSetting({ key, actualValue }) {
   return { name: names[key] ?? key, value, rawDetail: actualValue == null ? key : `${key} = ${actualValue}` }
 }
 
+export function recordedValue(key, raw) {
+  return raw == null ? appPresentation.diagnostics.lastChange.missing : `${presentObservedSetting({ key, actualValue: raw }).value} · ${raw}`
+}
+
+export const formatCountdown = seconds => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+
 export function usbPowerDetail(power) {
   if (!power) return null
   if (power.kind === 'requiredCurrent') return `Current required: ${power.value} mA`
@@ -144,9 +159,16 @@ export function usbPowerDetail(power) {
 // Active demo fixtures are separate from the frozen historical mockup below.
 export const diagnosticReadings = {
   sleep: { sessions: [], lastWake: null },
+  pairedSleep: {
+    sessions: [
+      { id: 'overnight', sleep: 'Dec 21, 11:30 PM', wake: 'Dec 22, 7:15 AM', dur: '7h 45m', wakeReason: 'EC.LidOpen',
+        dateRange: 'Dec 21 – 22', sleepTime: '11:30 PM', wakeTime: '7:15 AM' },
+    ],
+    lastWake: { time: 'Dec 22, 7:15 AM', type: 'wake', reason: 'EC.LidOpen', pairedSessionId: 'overnight' },
+  },
   exampleSleep: {
     sessions: [
-      { id: 'latest', sleep: 'Nov 4, 2026 at 11:30 PM' },
+      { id: 'latest', sleep: 'Nov 4, 2026 at 11:30 PM', dateRange: 'Nov 4', sleepTime: '11:30 PM' },
       { id: 'earlier', sleep: 'Nov 3, 2026 at 11:30 PM', wake: 'Nov 4, 2026 at 7:15 AM', dur: '7h 45m', wakeReason: 'EC.LidOpen' },
     ],
     lastWake: { time: 'Nov 5, 2026 at 2:08 AM', type: 'darkWake', reason: 'RTC', pairedSessionId: null },
