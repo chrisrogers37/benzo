@@ -70,7 +70,8 @@
 .bz-poster { padding: 42px 0 34px; }
 .bz-poster h1 {
   font: 800 var(--type-hero)/.87 var(--type-display);
-  letter-spacing: -.065em;
+  letter-spacing: -.054em;
+  word-spacing: .018em;
 }
 .bz-poster img { width: 37%; max-width: 480px; height: auto; mix-blend-mode: multiply; }
 .bz-intro, .bz-install, .bz-trust {
