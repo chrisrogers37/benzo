@@ -2,7 +2,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from '@testing-library/react'
 import NativeAppDemo from './NativeAppDemo'
-import { benzoDemoReducer, initialDemoState, sleepDisabledReason, useBenzoDemo } from '../demo/useBenzoDemo'
+import { benzoDemoReducer, initialDemoState, sleepDisabledReason } from '../demo/benzoDemoReducer'
+import { useBenzoDemo } from '../demo/useBenzoDemo'
 
 function Demo({ options } = {}) {
   const [state, dispatch] = useBenzoDemo({ initial: initialDemoState, ...options })

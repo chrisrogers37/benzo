@@ -12,17 +12,28 @@ and a dark footer. The download links open GitHub Releases.
 - `primitives.jsx` provides the capsule, wordmark, icons and download link.
   `site.css` styles the page. The simulated panel and live activity have their
   own styles in `app-demo.css` and `sleep-assertions.css`.
-- `siteCopy.js` owns site copy, links, disclosures, release information and FAQ.
-  Vite uses this data in `index.html` for search and sharing metadata, structured
-  app and FAQ data, and links for visitors with JavaScript disabled.
+- `versions.js` separates the GitHub release from the development preview.
+  Update the release number and availability text after the new installer goes live.
+- `siteCopy.js` owns site copy, links, disclosures and FAQs. Vite calls
+  `renderMetadata.js` at build time to populate the canonical URL, social cards,
+  app and FAQ schema, and links for visitors with JavaScript disabled.
 - `appPresentation.js` holds the panel wording, setting definitions and example
   readings. Match native changes in the active demo. Keep the unbundled
   `BenzoHybrid` and `BenzoMockup` sources and historical tests intact.
 
 ## Browser preview
 
-`BenzoLanding` owns one `useBenzoDemo()` state. The page’s examples and the
-controls in `NativeAppDemo` dispatch to the same reducer. Reset returns to a
+`BenzoLanding` owns the only demo state. The examples and `NativeAppDemo`
+dispatch to the same reducer. The active modules in `src/demo/` have distinct roles.
+
+- `useBenzoDemo.js` connects React, the injected clock and scheduler, and browser
+  visibility. `useSleepAssertions.js` starts and stops example readings with Diagnostics.
+- `benzoDemoReducer.js` defines example states and transitions. It discards late
+  responses from previous visits and keeps the countdown independent of panel visibility.
+- `powerSettings.js` calculates supported selections, access to repair and removal,
+  and the last change summary. Both the controls and actions consult the same rules.
+
+Restart after Quit Anyway reopens unresolved recovery. Reset returns to a
 fictional morning report with settings off. First launch shows Diagnostics
 before power access. Unpaired wake separates events without inferring an
 interval. Sleep timer starts a cancelable countdown with settings applied.
@@ -31,7 +42,7 @@ Recovery shows a conflict that requires a decision.
 Setup, power changes, sleep requests and update checks are simulated in memory.
 The page cannot read the visitor’s Mac or change its settings. The demo previews
 0.5.0. The 0.4.0 download supports settings changes, restoration and Diagnostics,
-keeps Sleep Now disabled and omits the timer and new recap.
+keeps Sleep Now disabled and omits the timer, Awake now and the new recap.
 
 ## Assets and checks
 

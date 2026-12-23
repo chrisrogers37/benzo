@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { appPresentation as app, settingOptions, siteCopy, AppSymbol, MenuPill } from '../design'
-import { canSleep, isAvailable, needsQuitDecision, projectLastChange, sleepDisabledReason, sleepPresets } from '../demo/useBenzoDemo'
+import { canSleep, needsQuitDecision, sleepDisabledReason, sleepPresets } from '../demo/benzoDemoReducer'
+import { canRemoveHelper, canReplaceHelper, hasSupportedSelection, missingKeys, projectLastChange } from '../demo/powerSettings'
 import { formatCountdown, presentObservedSetting, recordedValue } from '../design/appPresentation'
 
 import { Diagnostics, Home, LastChange } from './NativeAppReports'
@@ -237,12 +238,12 @@ function Settings({ state, dispatch }) {
   return <div className="bn-settings">
     {locked && <p className="bn-control-reason" id={descriptionId}>{app.selectionBlocked}</p>}
     {settingOptions.map(option => {
-      const { key, label, desc, unavailableReason } = option
-      const available = isAvailable(option, state.currentValues)
-      return <button className="bn-setting" role="checkbox" key={key} aria-label={label} aria-checked={settings[key]} disabled={locked || !available}
+      const { key, label, desc } = option
+      const missing = missingKeys(option, state.currentValues)
+      return <button className="bn-setting" role="checkbox" key={key} aria-label={label} aria-checked={settings[key]} disabled={locked || missing.length > 0}
         aria-describedby={`${descriptionId}-${key}${locked ? ' ' + descriptionId : ''}`}
         onClick={() => dispatch({ type: 'setting', key })}>
-        <span><strong>{label}</strong><small id={`${descriptionId}-${key}`}>{available ? desc : unavailableReason}</small></span>
+        <span><strong>{label}</strong><small id={`${descriptionId}-${key}`}>{missing.length ? app.unavailableReason(missing) : desc}</small></span>
         <span aria-hidden="true" className={`bn-checkbox${settings[key] ? ' bn-checked' : ''}`}>{settings[key] && <AppSymbol name="check" />}</span>
       </button>
     })}
@@ -250,10 +251,10 @@ function Settings({ state, dispatch }) {
 }
 
 function Power({ state, dispatch, setupRef, helperReady, recovery, statusTitle, statusMessage }) {
-  const { phase, settings, sleepRequestInFlight } = state
+  const { phase, sleepRequestInFlight } = state
   const active = phase === 'activeVerified'
   const helper = app.setup.states[state.helperReadiness] ?? app.setup.states.connectionUnavailable
-  const hasChoice = settingOptions.some(option => isAvailable(option, state.currentValues) && settings[option.key])
+  const hasChoice = hasSupportedSelection(state)
   const canToggle = helperReady && !state.legacyUnknown && (active || (phase === 'off' && hasChoice))
   const canRestore = helperReady && state.hasSession && (active || phase === 'recoveryRequired') && state.operation !== 'uncertain' && !state.conflict && !state.legacyUnknown
   return <div className="bn-power">
@@ -323,7 +324,6 @@ export default function NativeAppDemo({ state, dispatch }) {
   const statusTitle = app.recovery.titles[phase] ?? app.recovery.titles.recoveryRequired
   const statusMessage = recovery && state.error ? state.error : app.recovery.messages[phase] ?? app.recovery.messages.recoveryRequired
   const helperReady = state.helperReadiness === 'ready' && !state.isPerformingHelperSetup && !state.sleepRequestInFlight
-  const canManage = phase === 'off' && !state.hasSession && state.operation !== 'uncertain' && !state.isPerformingHelperSetup && !state.sleepRequestInFlight
   const menuRef = useRef(null)
   const setupRef = useRef(null)
   const setupActionRef = useRef(null)
@@ -383,8 +383,8 @@ export default function NativeAppDemo({ state, dispatch }) {
           {view === 'setup' && <Setup readiness={state.helperReadiness} error={state.helperSetupError}
             recoveryMessage={state.hasSession ? (!helperReady ? app.setup.recoveryBlocked : recovery ? statusMessage : null) : null}
             needsSleepAccessUpdate={state.helperReadiness === 'ready' && state.sleepCapability === false}
-            canReplaceHelper={canManage && ['ready', 'incompatible', 'connectionUnavailable'].includes(state.helperReadiness)}
-            canRemoveHelper={canManage && ['ready', 'incompatible'].includes(state.helperReadiness)} removalConfirmation={state.helperRemovalConfirmation}
+            canReplaceHelper={canReplaceHelper(state)}
+            canRemoveHelper={canRemoveHelper(state)} removalConfirmation={state.helperRemovalConfirmation}
             setupBusy={state.isPerformingHelperSetup || state.sleepRequestInFlight} actionRef={setupActionRef} onBack={() => dispatch({ type: 'back' })} dispatch={dispatch} />}
           {view === 'main' && <Power {...{ state, dispatch, setupRef, helperReady, recovery, statusTitle, statusMessage }} />}
         </div>

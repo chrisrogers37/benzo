@@ -1,3 +1,5 @@
+import { previewVersion, releaseVersion } from './versions.js'
+
 // Marketing copy and public destinations. Native UI strings live in appPresentation.
 const repository = 'https://github.com/chrisrogers37/benzo'
 
@@ -23,7 +25,7 @@ export const siteCopy = {
   navigation: { explore: 'Explore the app', privacy: 'Privacy', github: 'GitHub', home: 'Benzo home', skip: 'Skip to content' },
   download: {
     primary: 'Get Benzo for Mac',
-    details: 'Free · macOS 13+ · v0.4.0 on GitHub',
+    details: `Free · macOS 13+ · v${releaseVersion} on GitHub`,
     shortNote: 'Free for Mac · Opens GitHub Releases',
   },
   hero: {
@@ -38,7 +40,7 @@ export const siteCopy = {
   examples: {
     title: 'Try a different moment.',
     introduction: 'These examples use fictional Mac data. Nothing on your computer changes.',
-    availability: 'The demo previews v0.5.0. The v0.4.0 download has Sleep Now disabled and doesn’t include the timer, sleep recap or Awake now.',
+    availability: `The demo previews v${previewVersion}. The v${releaseVersion} download has Sleep Now disabled and doesn’t include the timer, sleep recap or Awake now.`,
     moments: [
       { label: 'First launch', type: 'firstLaunch' },
       { label: 'Unpaired wake', type: 'unpairedWake' },
@@ -49,13 +51,13 @@ export const siteCopy = {
   gettingStarted: {
     title: 'Install Benzo',
     steps: [
-      { title: 'Get v0.4.0 from GitHub.', body: 'Review the release notes, open the DMG and drag Benzo Development into Applications. Apple hasn’t notarized this build.' },
+      { title: `Get v${releaseVersion} from GitHub.`, body: 'Review the release notes, open the DMG and drag Benzo Development into Applications. Apple hasn’t notarized this build.' },
       { title: 'Find the pill in your menu bar.', body: 'Open Benzo Development, click the pill and choose Diagnostics. You can review sleep and wake events without administrator approval.' },
       { title: 'Choose what to change.', body: 'Choose Manage Power Access and complete setup. Expand Options, select your settings and turn Benzo on. Benzo saves the original values first.' },
     ],
     guide: 'Read the installation guide',
     imageAlt: 'On first launch, Benzo offers diagnostics before power access setup.',
-    caption: 'v0.5.0 preview · Sample data',
+    caption: `v${previewVersion} preview · Sample data`,
   },
   trust: {
     title: 'Before you install',
@@ -73,17 +75,14 @@ export const siteCopy = {
   },
   footer: { tagline: 'Built because I wanted my Mac to sleep when I do.', source: 'Source', help: 'Help & feedback', contact: 'Contact', faq: 'FAQ' },
   demo: {
-    name: 'Interactive Benzo app demonstration', navigation: 'Demo navigation', title: 'v0.5.0 preview demo',
-    firstLaunch: 'First launch', reset: 'Reset demo', restart: 'Restart demo', closed: 'Demo closed.',
-    diagnostics: 'View diagnostics',
-    hint: 'Preview Sleep Now or choose a 5, 15, 30 or 60-minute timer. Choose Cancel timer to stop a countdown. The current v0.4.0 download keeps Sleep Now disabled. This demo won’t put your Mac to sleep or change its settings.',
+    name: 'Interactive Benzo app demonstration', navigation: 'Demo navigation', title: `v${previewVersion} preview demo`,
+    reset: 'Reset demo', restart: 'Restart demo', closed: 'Demo closed.',
     disclosure: 'About this demo',
-    disclosureBody: 'The controls demonstrate Benzo’s apply-and-restore workflow with fictional readings. The current v0.4.0 download keeps Sleep Now disabled. The demo previews Sleep Now and its timer for v0.5.0. Choose Cancel timer to stop a countdown. Closing the panel keeps the timer running. Restoring settings or quitting stops it. Setup, updates and sleep requests are simulated. The demo can’t read your Mac, change settings, install software or put your Mac to sleep.',
+    disclosureBody: `The controls demonstrate Benzo’s apply-and-restore workflow with fictional readings. The current v${releaseVersion} download keeps Sleep Now disabled. The demo previews Sleep Now and its timer for v${previewVersion}. Choose Cancel timer to stop a countdown. Closing the panel keeps the timer running. Restoring settings or quitting stops it. Setup, updates and sleep requests are simulated. The demo can’t read your Mac, change settings, install software or put your Mac to sleep.`,
     resultsLabel: 'Example diagnostic results',
     notices: {
       sleep: 'Demo only — the sleep request is simulated. Your Mac will not sleep and its settings have not changed.',
-      permission: 'Status refresh simulated. No permission was requested or changed.',
-      settings: 'Sleep settings changed only in this demo.', applied: 'Selected settings were simulated and verified. Your Mac’s settings haven’t changed.', noChanges: 'No selected settings needed a change. Settings remain Off.', login: 'Login preference changed only in this demo.',
+      applied: 'Selected settings were simulated and verified. Your Mac’s settings haven’t changed.', noChanges: 'No selected settings needed a change. Settings remain Off.', login: 'Login preference changed only in this demo.',
       restored: 'Captured pre-Benzo settings restored in the demo. Settings are editable again; your Mac’s settings haven’t changed.',
       quit: 'Demo closed. Use Restart demo to explore again.', quitAnyway: 'Demo closed with recovery evidence preserved. Use Restart demo to explore again.',
     },

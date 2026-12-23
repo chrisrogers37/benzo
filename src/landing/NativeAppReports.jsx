@@ -1,5 +1,5 @@
 import { appPresentation as app, siteCopy, AppSymbol } from '../design'
-import { projectLastChange } from '../demo/useBenzoDemo'
+import { projectLastChange } from '../demo/powerSettings'
 import { presentObservedSetting, recordedValue, usbPowerDetail } from '../design/appPresentation'
 import NativeRefreshButton from './NativeRefreshButton'
 import SleepAssertionsPanel from './SleepAssertionsPanel'

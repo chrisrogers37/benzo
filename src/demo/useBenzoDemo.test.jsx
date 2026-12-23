@@ -2,7 +2,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import NativeAppDemo from '../landing/NativeAppDemo'
-import { benzoDemoReducer as reduce, canSleep, initialDemoState, maximumSleepTickGap, projectLastChange, useBenzoDemo } from './useBenzoDemo'
+import { benzoDemoReducer as reduce, canSleep, initialDemoState, maximumSleepTickGap } from './benzoDemoReducer'
+import { projectLastChange } from './powerSettings'
+import { useBenzoDemo } from './useBenzoDemo'
 
 afterEach(cleanup)
 const arm = (state = initialDemoState(), minutes = 5, now = 0) => reduce(state, { type: 'scheduleSleep', minutes, now })

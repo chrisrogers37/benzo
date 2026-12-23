@@ -1,6 +1,4 @@
-// Shared state for the landing-page menubar demo. BenzoHybrid owns it via
-// useReducer so marketing chrome (orbs, header, CTA, diagnostics hint) can
-// react to the same state the mockup renders.
+// State for the historical BenzoHybrid mockup. The public site uses benzoDemoReducer.
 
 export const initialDemoState = {
   isActive: true,
