@@ -125,8 +125,9 @@ struct PopoverContentView: View {
 
     private func back() {
         if viewModel.showHelperSetup {
-            let inlineAccess = !viewModel.hasHelperAccess ||
-                (viewModel.panel == .power && (viewModel.needsSleepAccessUpdate || viewModel.needsRecovery))
+            let inlineAccess = viewModel.panel == .power
+                ? (!viewModel.hasHelperAccess || viewModel.needsSleepAccessUpdate || viewModel.needsRecovery)
+                : (!viewModel.hasHelperAccess && !viewModel.needsRecovery && viewModel.helperReadiness != .checking)
             returnTo = inlineAccess ? setupOrigin : .menu
             viewModel.showHelperSetup = false
         } else if viewModel.showDiagnostics {
@@ -140,27 +141,36 @@ struct PopoverContentView: View {
 
     private var home: some View {
         VStack(spacing: 0) {
+            if viewModel.sleepRemainingSeconds != nil {
+                SleepNowButton(viewModel: viewModel, onCancel: {
+                    focus = .power
+                    voiceFocus = .power
+                })
+                .padding(.top, 14)
+            }
             if let sleep = viewModel.lastSleep {
                 LastSleepReport(session: sleep)
-            } else {
-                VStack(spacing: 10) {
-                    SleepIllustration().padding(.bottom, 4)
-                    Text("How did your Mac sleep?")
-                        .font(BenzoTheme.title).tracking(-0.6)
-                        .accessibilityAddTraits(.isHeader)
-                    Text("Check sleep and wake activity right away. Diagnostics works without administrator access.")
-                        .font(.system(size: 14))
-                        .lineSpacing(3)
+            } else if viewModel.sleepRemainingSeconds == nil {
+                NightShiftCover {
+                    HStack(spacing: 4) {
+                        Text("Let your\nMac sleep.")
+                            .font(.system(size: 32, weight: .heavy))
+                            .tracking(-1.4)
+                            .lineLimit(2).minimumScaleFactor(0.8)
+                            .accessibilityLabel("Let your Mac sleep.")
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: 0)
+                        SleepIllustration(width: 114)
+                    }
                 }
-                .multilineTextAlignment(.center)
-                .padding(.vertical, 18)
+                .padding(.vertical, 14)
             }
 
             if viewModel.lastSleep != nil || ![.none, .checking].contains(viewModel.settingsSessionSummary.phase) {
                 Button { viewModel.panel = .lastChange } label: {
                     HStack(spacing: 7) {
                         ReportLine("Last change", viewModel.settingsSessionSummary.status)
-                        Image(systemName: "chevron.right").font(.system(size: 10))
+                        Image(systemName: "chevron.right").font(.system(size: 10)).accessibilityHidden(true)
                     }
                     .frame(minHeight: 46).contentShape(Rectangle())
                 }
@@ -169,62 +179,81 @@ struct PopoverContentView: View {
                 .accessibilityFocused($voiceFocus, equals: .change)
             }
 
-            if viewModel.sleepRemainingSeconds != nil {
-                SleepNowButton(viewModel: viewModel, onCancel: {
-                    focus = .power
-                    voiceFocus = .power
-                })
-                .padding(.bottom, 12)
-            } else if viewModel.isActive, let message = viewModel.sleepMessage {
+            if viewModel.isActive, let message = viewModel.sleepMessage {
                 Text(message).foregroundColor(BenzoTheme.textMuted).padding(.bottom, 12)
             }
 
-            Button { viewModel.showDiagnostics = true } label: {
-                HStack {
-                    Text(viewModel.lastSleep == nil ? "View diagnostics" : "Open diagnostics")
-                    Image(systemName: "arrow.right").accessibilityHidden(true)
+            if viewModel.needsRecovery || (viewModel.hasHelperAccess && viewModel.lastSleep == nil) {
+                if viewModel.controlState == .off {
+                    Text("Choose which power settings to change. Benzo saves the originals so you can restore them.")
+                        .lineSpacing(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.bottom, 14)
                 }
-            }
-            .buttonStyle(PaperButton())
-            .focused($focus, equals: .diagnostics)
-            .accessibilityFocused($voiceFocus, equals: .diagnostics)
-
-            if !viewModel.hasHelperAccess && !viewModel.needsRecovery {
-                VStack(alignment: .leading, spacing: 10) {
-                    PaperRule().padding(.vertical, 7)
-                    Text("Changing power settings").font(BenzoTheme.heading)
-                    Text(accessMessage).lineSpacing(3)
-                    Button(action: { showAccess(from: .access) }) {
-                        HStack {
-                            Text("Review power access")
-                            Image(systemName: "chevron.right").font(BenzoTheme.small)
+                powerButton(.primary)
+                diagnosticsButton(.link).padding(.top, 6)
+            } else {
+                if viewModel.lastSleep == nil {
+                    Text("Check sleep history and see which apps are asking your Mac to stay awake. No setup needed.")
+                        .lineSpacing(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.bottom, 14)
+                }
+                diagnosticsButton(.primary)
+                if viewModel.helperReadiness == .checking {
+                    Text(viewModel.helperReadiness.message)
+                        .font(BenzoTheme.small).foregroundColor(BenzoTheme.textMuted)
+                        .padding(.top, 14)
+                } else if !viewModel.hasHelperAccess {
+                    VStack(alignment: .leading, spacing: 7) {
+                        PaperRule().padding(.vertical, 7)
+                        Text("Changing power settings").font(BenzoTheme.heading)
+                            .accessibilityAddTraits(.isHeader)
+                        Text(accessMessage).lineSpacing(2)
+                        Button(action: { showAccess(from: .access) }) {
+                            HStack {
+                                Text("Review power access")
+                                Image(systemName: "chevron.right").font(BenzoTheme.small).accessibilityHidden(true)
+                            }
                         }
+                        .buttonStyle(PaperButton(.link))
+                        .focused($focus, equals: .access)
+                        .accessibilityFocused($voiceFocus, equals: .access)
                     }
-                    .buttonStyle(PaperButton(.link))
-                    .focused($focus, equals: .access)
-                    .accessibilityFocused($voiceFocus, equals: .access)
+                    .padding(.top, 10)
                 }
-                .padding(.top, 12)
+                powerButton(viewModel.hasHelperAccess ? .link : .secondary).padding(.top, 6)
             }
-            Button { viewModel.panel = .power } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: viewModel.needsRecovery ? "exclamationmark.triangle" : "slider.horizontal.3")
-                        .font(.system(size: 12)).accessibilityHidden(true)
-                    Text(viewModel.needsRecovery ? "Review recovery" : "Power settings")
-                }
-            }
-            .buttonStyle(PaperButton(.link))
-            .focused($focus, equals: .power)
-            .accessibilityFocused($voiceFocus, equals: .power)
-            .padding(.top, 6)
-            .padding(.bottom, 10)
         }
+        .padding(.bottom, 12)
+    }
+
+    private func diagnosticsButton(_ style: PaperButton.Kind) -> some View {
+        Button { viewModel.showDiagnostics = true } label: {
+            HStack {
+                Text(viewModel.lastSleep == nil ? "View diagnostics" : "Open diagnostics")
+                Image(systemName: "arrow.right").accessibilityHidden(true)
+            }
+        }
+        .buttonStyle(PaperButton(style))
+        .focused($focus, equals: .diagnostics)
+        .accessibilityFocused($voiceFocus, equals: .diagnostics)
+    }
+
+    private func powerButton(_ style: PaperButton.Kind) -> some View {
+        Button { viewModel.panel = .power } label: {
+            Label(viewModel.needsRecovery ? "Review recovery" : "Power settings",
+                  systemImage: viewModel.needsRecovery ? "exclamationmark.triangle" : "slider.horizontal.3")
+        }
+        .buttonStyle(PaperButton(style))
+        .focused($focus, equals: .power)
+        .accessibilityFocused($voiceFocus, equals: .power)
     }
 
     private var accessMessage: String {
         switch viewModel.helperReadiness {
         case .notInstalled, .requiresApproval, .needsOwnerAuthorization:
-            return "To change settings for this Mac, set up power access with administrator approval."
+            return "To apply or restore settings, set up power access with administrator approval."
         default: return viewModel.helperReadiness.message
         }
     }
@@ -250,24 +279,28 @@ private struct LastSleepReport: View {
                 Image(systemName: "moon").accessibilityHidden(true)
                 Text(dateRange.uppercased())
             }
-            .font(.system(size: 11, weight: .bold, design: .monospaced))
+            .font(BenzoTheme.caption)
             .tracking(0.5).padding(.top, 11)
 
-            HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 6) {
-                    if let wake = session.pairedWake {
-                        let minutes = Int(wake.date.timeIntervalSince(session.sleepTime)) / 60
-                        duration(minutes)
-                            .accessibilityLabel("\(minutes / 60) hours, \(minutes % 60) minutes")
-                        Text("\(time(session.sleepTime)) → \(time(wake.date))")
-                            .font(BenzoTheme.mono)
-                    } else {
-                        Text(time(session.sleepTime)).font(BenzoTheme.title)
-                        Text("No matching wake reported.").font(BenzoTheme.small)
+            NightShiftCover {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let wake = session.pairedWake {
+                            let minutes = Int(wake.date.timeIntervalSince(session.sleepTime)) / 60
+                            let interval = Duration.seconds(minutes * 60).formatted(.units(allowed: [.hours, .minutes], width: .wide))
+                            duration(minutes)
+                                .accessibilityLabel("Reported interval, \(interval)")
+                            Text("\(time(session.sleepTime)) → \(time(wake.date))")
+                                .font(BenzoTheme.mono)
+                                .accessibilityLabel("Reported sleep at \(time(session.sleepTime)), wake at \(time(wake.date))")
+                        } else {
+                            Text(time(session.sleepTime)).font(BenzoTheme.title)
+                            Text("No matching wake reported.").font(BenzoTheme.small)
+                        }
                     }
+                    Spacer(minLength: 0)
+                    SleepIllustration()
                 }
-                Spacer(minLength: 0)
-                SleepIllustration()
             }
             .padding(.vertical, 11)
 
@@ -279,7 +312,7 @@ private struct LastSleepReport: View {
                 .stroke(BenzoTheme.text, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
             }
             .frame(height: 1).accessibilityHidden(true)
-            HStack {
+            HStack(alignment: .firstTextBaseline) {
                 Image(systemName: "laptopcomputer").accessibilityHidden(true)
                 ReportLine("Wake reason", session.pairedWake?.displayReason ?? "No paired wake")
             }
@@ -334,7 +367,13 @@ private struct BoundedPopoverScroll<Content: View>: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
             heightLimit = maximumHeight()
         }
-        .focusable()
+        // A focusable ancestor passes its focus to every custom button style.
+        // Keep the keyboard scroll target beside the content instead.
+        .background {
+            if naturalHeight > heightLimit {
+                Color.clear.focusable().accessibilityLabel("Scroll Benzo content")
+            }
+        }
         .accessibilityLabel("Benzo content")
         .onMoveCommand { direction in
             if direction == .up { scroll(down: false) }

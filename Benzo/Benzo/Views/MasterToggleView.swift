@@ -12,7 +12,7 @@ struct PowerSettingsView<Access: View>: View {
                 MasterToggleView(viewModel: viewModel)
             }
             if !viewModel.hasHelperAccess {
-                Text(viewModel.hasSession ? BenzoViewModel.helperRecoveryReason : viewModel.helperReadiness.message)
+                Text(accessExplanation)
                     .foregroundColor(BenzoTheme.textMuted)
                 access
             } else if viewModel.needsSleepAccessUpdate || viewModel.needsRecovery {
@@ -22,9 +22,10 @@ struct PowerSettingsView<Access: View>: View {
                 access
             }
             if viewModel.isActive {
-                if viewModel.sleepRemainingSeconds == nil { changes }
+                // Keep the controls above long, multi-profile reports, even before scheduling.
                 SleepNowButton(viewModel: viewModel)
-                if viewModel.sleepRemainingSeconds != nil { changes }
+                PaperRule()
+                appliedChanges
             } else if viewModel.controlState == .off {
                 PaperRule()
                 choices
@@ -45,9 +46,13 @@ struct PowerSettingsView<Access: View>: View {
         .padding(.vertical, 18)
     }
 
-    @ViewBuilder private var changes: some View {
-        PaperRule()
-        appliedChanges
+    private var accessExplanation: String {
+        if viewModel.hasSession { return BenzoViewModel.helperRecoveryReason }
+        switch viewModel.helperReadiness {
+        case .notInstalled, .requiresApproval, .needsOwnerAuthorization:
+            return "Set up power access with administrator approval before applying your changes."
+        default: return viewModel.helperReadiness.message
+        }
     }
 
     private var choices: some View {
@@ -77,11 +82,15 @@ struct PowerSettingsView<Access: View>: View {
                 let entries = settings.filter { $0.cell.profile == profile }
                 if !entries.isEmpty {
                     Text("Changes on \(profile.name)")
-                        .font(BenzoTheme.small.weight(.semibold))
+                        .textCase(.uppercase)
+                        .font(BenzoTheme.caption)
                         .foregroundColor(BenzoTheme.textMuted)
                         .accessibilityAddTraits(.isHeader)
                     ForEach(entries) { item in
-                        ReportLine(item.cell.displayName, "\(item.cell.formatted(item.original)) → \(item.cell.formatted(item.recorded))")
+                        let before = item.cell.formatted(item.original)
+                        let after = item.cell.formatted(item.recorded)
+                        ReportLine(item.cell.displayName, "\(before) → \(after)")
+                            .accessibilityLabel("\(item.cell.displayName), from \(before) to \(after)")
                         if item.id != entries.last?.id { PaperRule() }
                     }
                 }
@@ -115,16 +124,17 @@ struct MasterToggleView: View {
     }
 
     var body: some View {
-        HStack {
+        HStack(spacing: 10) {
+            NightShiftSymbol(name: viewModel.isActive ? "checkmark" : "slider.horizontal.3")
             VStack(alignment: .leading, spacing: 4) {
                 Text(viewModel.isActive ? "Settings applied" : viewModel.controlState == .off ? "Settings off" : viewModel.controlState.title)
-                    .font(BenzoTheme.heading).accessibilityAddTraits(.isHeader)
+                    .font(.title3.bold()).accessibilityAddTraits(.isHeader)
                 Text(subtitle)
                     .font(BenzoTheme.small).foregroundColor(BenzoTheme.textMuted)
             }
             Spacer(minLength: 8)
             if viewModel.controlState.isBusy {
-                ProgressView().controlSize(.small)
+                ProgressView().controlSize(.small).accessibilityHidden(true)
             } else {
                 Toggle(viewModel.isActive ? "Restore captured settings" : "Apply selected settings",
                        isOn: Binding(get: { viewModel.isActive }, set: { _ in
@@ -132,6 +142,8 @@ struct MasterToggleView: View {
                        }))
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .accessibilityLabel("Power settings")
+                    .accessibilityHint(viewModel.isActive ? "Restore the saved original values." : "Apply the selected settings.")
                     .tint(BenzoTheme.accentControl)
                     .disabled(!viewModel.canToggleMaster)
             }
@@ -206,10 +218,16 @@ private struct RecoveryView: View {
         let current = viewModel.conflictsAreCurrent
         let unavailable = viewModel.executionUncertain || conflict.current == nil
         return VStack(alignment: .leading, spacing: 11) {
-            Text(!current ? "Previous reading" : conflict.current == nil ? "A value is unavailable" : "A setting changed")
-                .font(BenzoTheme.title).tracking(-0.6)
-                .accessibilityAddTraits(.isHeader)
-            Text("\(cell.displayName) · \(cell.profile.name)").font(BenzoTheme.heading)
+            HStack(spacing: 10) {
+                NightShiftSymbol(name: "exclamationmark.triangle")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(!current ? "Previous reading" : conflict.current == nil ? "A value is unavailable" : "A setting changed")
+                        .font(.title3.bold())
+                    Text("\(cell.displayName) · \(cell.profile.name)")
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
             VStack(spacing: 7) {
                 ReportLine("Original", cell.formatted(conflict.original, raw: true))
                 PaperRule()
@@ -220,14 +238,14 @@ private struct RecoveryView: View {
             .padding(12)
             .background(BenzoTheme.subtle, in: RoundedRectangle(cornerRadius: 9))
             if current {
-                Text("Check again before choosing. Other tools can change this value.")
+                Text("Other tools can change this value. Check again before choosing what to keep.")
                     .font(BenzoTheme.small).foregroundColor(BenzoTheme.textMuted)
                 checkAgain
                 Button("Keep current value") {
                     Task { await viewModel.resolveConflict(conflict, choice: .keepCurrent) }
                 }
                 .buttonStyle(PaperButton(.secondary)).disabled(unavailable)
-                .accessibilityHint("Stop managing this value and leave it as it is.")
+                .accessibilityHint("Stop managing \(cell.displayName) on \(cell.profile.name) and leave its current value in place.")
                 RestoreConflictButton(conflict: conflict, viewModel: viewModel)
                     .disabled(!viewModel.hasHelperAccess || unavailable)
                 Button("Decide later") { _ = deferred.insert(cell) }
@@ -246,6 +264,7 @@ private struct RestoreConflictButton: View {
         let cell = conflict.cell
         Button("Restore original…") { confirming = true }
             .buttonStyle(PaperButton(.secondary))
+            .accessibilityHint("Review restoring \(cell.displayName) on \(cell.profile.name).")
             .confirmationDialog("Restore \(cell.displayName)?", isPresented: $confirming, titleVisibility: .visible) {
                 Button("Restore original", role: .destructive) {
                     Task { await viewModel.resolveConflict(conflict, choice: .restoreOriginal) }

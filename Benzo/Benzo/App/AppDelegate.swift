@@ -83,7 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             updateIcon(state: viewModel.controlState)
             button.action = #selector(togglePopover)
             button.target = self
-            button.setAccessibilityHelp("Open Benzo sleep controls. Diagnostics are available inside the panel.")
+            button.setAccessibilityHelp("Open Benzo sleep controls. Option-click to open Diagnostics directly.")
         }
 
         let contentView = PopoverContentView(viewModel: viewModel, updates: updateViewModel, sleepAssertions: sleepAssertions,
@@ -182,41 +182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             return
         }
         button.contentTintColor = nil
-        let active = state.isActive
-        let pink = NSColor(red: 212/255, green: 116/255, blue: 156/255, alpha: 1)
-
-        let size = NSSize(width: 28, height: 22)
-        let image = NSImage(size: size, flipped: false) { rect in
-            let pillRect = NSRect(x: 4, y: 5, width: 20, height: 12)
-            let pill = NSBezierPath(roundedRect: pillRect, xRadius: 6, yRadius: 6)
-
-            if active {
-                pink.setFill()
-                pill.fill()
-                // White divider line
-                NSColor.white.withAlphaComponent(0.6).setStroke()
-            } else {
-                NSColor.labelColor.setStroke()
-                pill.lineWidth = 1.3
-                pill.stroke()
-            }
-
-            // Divider line across the middle (both states)
-            let lineY = pillRect.midY
-            let line = NSBezierPath()
-            line.move(to: NSPoint(x: pillRect.minX + 3, y: lineY))
-            line.line(to: NSPoint(x: pillRect.maxX - 3, y: lineY))
-            line.lineWidth = 0.8
-            if !active {
-                NSColor.labelColor.setStroke()
-            }
-            line.stroke()
-
-            return true
-        }
-
-        image.isTemplate = !active
-        button.image = image
+        button.image = BenzoTheme.statusIcon(active: state.isActive)
     }
 
     @objc private func togglePopover() {

@@ -60,6 +60,14 @@ struct SleepAssertions: Equatable {
     let kernelDetails: [String]
     let sleepPreventers: [String]
 
+    /// Use the same owners for the summary and details. Count a process once
+    /// per group even when it holds several assertions.
+    func activeProcesses(in categories: Set<SleepAssertionCategory>) -> [SleepAssertionProcess] {
+        processes.filter { process in
+            process.assertions.contains { $0.isActive && categories.contains($0.category) }
+        }
+    }
+
     /// pmset mixes encodings within a line: process names and kernel/localized
     /// text are UTF-8, but assertion names, details, resources and beneficiary
     /// descriptions are MacRoman (PowerManagement/pmset/pmset.m). Decode only

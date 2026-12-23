@@ -8,7 +8,8 @@ struct DiagnosticView: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 11) {
                 HStack {
-                    Text("Last sleep").font(BenzoTheme.heading).accessibilityAddTraits(.isHeader)
+                    NightShiftSymbol(name: "moon")
+                    Text("Last sleep").font(.title3.bold()).accessibilityAddTraits(.isHeader)
                     Spacer()
                     Text("From macOS").font(BenzoTheme.small).foregroundColor(BenzoTheme.textMuted)
                     Button(action: viewModel.refreshSleepHistory) {
@@ -37,7 +38,7 @@ struct DiagnosticView: View {
                 }
             }
             .padding(.vertical, 14)
-            PaperRule()
+            PaperRule(strong: true)
             SleepAssertionsPanel(model: sleepAssertions)
             PaperRule()
             DisclosureGroup {
@@ -77,7 +78,7 @@ struct DiagnosticView: View {
     private func row(_ text: String, _ icon: String) -> some View {
         Label(text, systemImage: icon)
             .font(BenzoTheme.heading)
-            .frame(maxWidth: .infinity, minHeight: 47, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
     }
 
     @ViewBuilder
@@ -201,7 +202,7 @@ struct LastChangeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(summary.status).font(BenzoTheme.heading)
+            Text(summary.status).font(.title3.bold()).accessibilityAddTraits(.isHeader)
             if let date = summary.date {
                 let label = summary.phase == .active ? "Last verified" : "Session closed"
                 ReportLine(label, date.formatted(date: .abbreviated, time: .shortened))

@@ -1,5 +1,23 @@
 # Benzo Open Work
 
+## Native Night Shift follow-up
+
+- [x] Check main at #114, direction C, #113 and the native permission, data and recovery boundaries.
+- [x] Render the current SwiftUI panels from manual-start fakes.
+- [x] Bring the approved cover and type into the popover. Retain the capsule and existing actions.
+- [x] Check timer, diagnostics, access and recovery for keyboard use, readable evidence and stable layout.
+- [x] Compare light, dark, short and long fixtures, run available native and packaging checks, and prepare a local review.
+
+### Local review
+
+Swift 6.2 linked both arm64 targets with and without optimization. An isolated
+harness ran 161 test methods using Swift assertions plus 24 smoke checks.
+All 72 packaging checks used stubs. Offscreen SwiftUI fixtures covered 45 paired
+states, timer selection and cancellation, Escape, Diagnostics and deferral.
+Full Xcode, XCTest, a real DMG, installed keyboard and VoiceOver behavior,
+permissions and physical sleep remain unverified. The site and its first-launch
+capture stay at #114 for this native-only review.
+
 ## Live sleep assertions — November 16, 2026
 
 - [x] Isolate from primary and sibling work; retain read-only host boundaries.
