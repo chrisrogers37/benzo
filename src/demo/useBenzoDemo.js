@@ -83,6 +83,14 @@ function startExample(state, action) {
     sleepGeneration: state.sleepGeneration + 1, sleepHistoryGeneration: state.sleepHistoryGeneration + 1,
   }
   switch (action.type) {
+    case 'restart':
+      if (state.running) return state
+      if (state.phase === 'off') return { ...reportDemoState(), ...generation }
+      // Quit Anyway leaves the simulated recovery record intact. Only
+      // transient UI state is discarded when reopening that record.
+      return { ...state, ...generation, running: true, open: true, view: 'main',
+        phase: 'recoveryRequired', conflictDeferred: false, notice: '', sleepMessage: '',
+        error: state.operation === 'uncertain' ? appPresentation.recovery.uncertainRetry : null }
     case 'reset': return { ...reportDemoState(), ...generation }
     case 'unpairedWake': return { ...reportDemoState('exampleSleep'), ...generation }
     case 'firstLaunch': return { ...initialDemoState(false), ...generation, view: 'home',
@@ -184,6 +192,7 @@ function reduceDemo(state, action) {
     return { ...state, error: state.hasSession ? appPresentation.setup.recoveryBlocked : appPresentation.setup.writeBlocked }
   }
   switch (action.type) {
+    case 'restart':
     case 'reset':
     case 'unpairedWake':
     case 'firstLaunch':
