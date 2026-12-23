@@ -2,7 +2,11 @@ import { brandColors } from './tokens'
 import { siteCopy } from './siteCopy'
 
 const paths = {
-  arrow: <path d="M5 12h14M13 6l6 6-6 6" />,
+  apple: <path fill="currentColor" stroke="none" d="M17 1c.2 2.2-1.8 5-4.7 5 .1-2.4 2.1-4.8 4.7-5ZM20.8 8.1c-3.7 2.3-3.4 7 .6 8.6-.7 2.1-2.8 6.3-5.2 6.3-1.5 0-2.4-1-4.2-1s-2.8 1-4.1 1C5.2 23 2 17.1 2 12.9 2 9 4.5 6 8.1 6c1.5 0 3.3 1.2 4.2 1.2 1.1 0 2.9-1.3 4.6-1.3 1.3 0 2.9.5 3.9 2.2Z" />,
+  arrow: <path d="M3 12h18m-7-7 7 7-7 7" />,
+  down: <path d="M12 3v18m-7-7 7 7 7-7" />,
+  out: <path d="M5 19 19 5M6 5h13v13" />,
+  plus: <path d="M3 12h18M12 3v18" />,
   download: <path d="M12 3v12m-5-5 5 5 5-5M5 16v4h14v-4" />,
   display: <><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M8 21h8m-4-4v4" /></>,
   audio: <path d="M4 10v4m4-8v12m4-15v18m4-15v12m4-8v4" />,
@@ -28,8 +32,8 @@ export function AppSymbol({ size = 12, ...props }) {
   return <Icon size={size} strokeWidth="1.8" {...props} />
 }
 
-export function Pill({ small = false }) {
-  return <span className={`bz-pill${small ? ' bz-pill-small' : ''}`} aria-hidden="true"><span /></span>
+export function Pill() {
+  return <span className="bz-pill" aria-hidden="true" />
 }
 
 export function MenuPill({ active, status }) {
@@ -44,9 +48,9 @@ export function MenuPill({ active, status }) {
 }
 
 export function DownloadLink() {
-  return <a className="bz-button" href={siteCopy.links.releases} target="_blank" rel="noreferrer"><Icon name="download" size={18} />{siteCopy.download.primary}<Icon name="arrow" size={18} /></a>
+  return <a className="bz-button" href={siteCopy.links.releases} target="_blank" rel="noreferrer"><Icon name="apple" size={21} />{siteCopy.download.primary}</a>
 }
 
 export function Brand({ homeLabel }) {
-  return <a className="bz-brand" href="#main" aria-label={homeLabel}><span className="bz-logo"><Pill small /></span>{siteCopy.brand}<span className="bz-brand-period">.</span></a>
+  return <a className="bz-brand" href="#main" aria-label={homeLabel}><Pill /><span>{siteCopy.brand}.</span></a>
 }

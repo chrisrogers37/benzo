@@ -7,15 +7,33 @@ Benzo adjusts selected `pmset` sleep and wake settings. A configured value does 
 ## Current behavior
 
 - **Published v0.4.0** supports manual apply and restore, Diagnostics and a manual
-  update check. Sleep Now is disabled in this release.
+  update check. Its panel opens on the settings switch, with **Manage Power Access**
+  below the disabled **Sleep Now** button. [Install v0.4.0](#install) or see
+  [recovery and removal](#recovery-and-removal).
 - **0.5.0 development source** adds Sleep Now and a cancelable 5/15/30/60-minute
   countdown for a verified active session. Diagnostics adds the Last Sleep and
   Last Change recap, live sleep activity and updated USB reporting. An installed
-  v0.4.0 power command still supports
-  apply and restore. An explicit power-access update adds sleep authority. Fresh
-  0.5.0 setup includes that authority. See the [sleep and timer scope](docs/sleep-timer.md),
+  v0.4.0 power command still supports apply and restore. An explicit power-access
+  update adds sleep authority. Fresh 0.5.0 setup includes that authority.
+  See the [sleep and timer scope](docs/sleep-timer.md),
   [live sleep observations](docs/live-sleep-assertions.md) and
   [USB reporting](docs/diagnostics-readback.md) for validation details.
+
+### Using the 0.5.0 development preview
+
+Click the pill in the menu bar. Choose **View diagnostics** or Option-click the
+pill to see what macOS reported, without setting up power access. Choose **Back**
+to see the latest sleep on the home screen if one was reported. The report clears
+when you close the panel. **Awake now** shows current requests to delay sleep.
+Expand **Activity details** for the individual processes. **Last change** shows
+the separate record of your power settings.
+
+Open **Power settings** to choose changes. For first-time setup, choose **Review
+power access** on the home screen or in Power settings. The **…** menu includes
+Manage power access, Launch at login, Check for updates and Quit. If a settings
+session or recovery is active, clicking the pill takes you directly to it. A
+countdown keeps running when you close the panel. Reopen it and choose **Cancel
+timer** to stop the countdown.
 
 The current source implements a manual apply-and-restore workflow. Choices are
 editable only when no unresolved session or recovery evidence exists. Apply
@@ -25,8 +43,9 @@ Settings**, or quitting attempts to restore those captured values. If everything
 already matches the selected values, Benzo stays Off because there is nothing to
 restore.
 
-If a setting changes unexpectedly, recovery offers Keep Current, Restore
-Recorded Original Anyway, or Defer while retaining the evidence. A same-boot
+If a setting changes unexpectedly, choose **Keep current value** to stop managing
+that value, **Restore original…** to review and confirm an overwrite, or **Decide
+later** to leave the conflict open with its evidence intact. A same-boot
 uncertain command blocks further writes even when a later read matches. A
 verified later boot permits reconciliation of the evidence without issuing a new
 power command to change settings or request sleep. If quit-time restoration fails,
@@ -41,8 +60,8 @@ every native acceptance case; see the [acceptance record](docs/account-free-acce
 [remediation plan](documentation/planning/tech_debt/benzo-remediation_2026-11-02/00_TECH_DEBT.md)
 and [recovery plan](documentation/planning/tech_debt/benzo-remediation_2026-11-02/02_recovery-engine.md).
 
-**Manage Power Access**, below the Sleep Now button, opens setup for the
-Mac account using Benzo. **Set Up Power Access** requests one administrator
+**Manage power access** opens setup for the Mac account using Benzo.
+**Set up power access** requests one administrator
 approval. It installs a finite, one-shot power command and a rule for that account; no daemon or background service is installed. Ordinary On, Off and
 quit use the retained grant without another administrator prompt. Programs running
 as that account can invoke the same limited commands; this is account-level
@@ -51,13 +70,12 @@ installs, repairs or retires the old `/private/etc/sudoers.d/benzo` rule.
 
 ## Install
 
-**Download** the latest `.dmg` from [Releases](https://github.com/chrisrogers37/benzo/releases).
+**Download** `Benzo-0.4.0.dmg` from [Releases](https://github.com/chrisrogers37/benzo/releases).
 
-The v0.4.0 release package is named `Benzo-0.4.0.dmg` and contains **Benzo
-Development.app**. It uses the same bytes as the CI development DMG; the development
-app name is intentional. These instructions target v0.4.0; confirm that version is
-listed on Releases before downloading it. No Apple Developer membership is needed
-to build it or use its power controls after setup.
+The v0.4.0 download contains **Benzo Development.app**. The name is intentional.
+The public DMG uses the same bytes as the CI development DMG. No Apple Developer
+membership is needed to build Benzo or use its power controls after setup.
+
 Before replacing an older copy, switch it Off, let it restore settings, and quit.
 Do not run the old and new apps together.
 
@@ -75,9 +93,25 @@ brew tap chrisrogers37/benzo https://github.com/chrisrogers37/benzo
 brew install --cask chrisrogers37/benzo/benzo
 ```
 
+### First launch in v0.4.0
+
+1. Open **Benzo Development** from Applications and click the pill in the menu bar.
+   Choose **Diagnostics** to review sleep and wake events without granting power access.
+2. To change settings for the whole Mac, choose **Manage Power Access** below the
+   disabled **Sleep Now** button. Choose **Set Up Power Access** for your account.
+   An administrator approves the limited commands once. Other programs in the
+   same account can also use them.
+3. Expand **Options**, select your settings and turn Benzo on. Turning it off
+   attempts to restore the captured values. See [recovery and removal](#recovery-and-removal)
+   if the restore fails or before uninstalling.
+
+The [website demo](https://benzo.work/#preview) shows the v0.5.0 development
+interface. Its home report, **Awake now**, **Sleep now** action and timer are
+preview features.
+
 ## What it does
 
-Benzo lives in your menubar. It captures the available AC, battery and UPS
+Benzo lives in your menu bar. It captures the available AC, battery and UPS
 profiles, then applies only selected settings and profile/key values that are
 reported and supported. **Set Up Power Access** asks once for administrator
 approval and names the local account receiving access. The selected power settings
@@ -99,10 +133,10 @@ what Benzo stores on your Mac and what the website does.
 
 - **Manual settings** — choose available settings before applying; selections freeze for the session
 - **Captured originals** — Off, Restore Settings and quit attempt to restore the exact pre-Benzo values recorded per profile
-- **Conflict recovery** — Keep Current, Restore Recorded Original Anyway, or Defer retains explicit recovery choices
+- **Conflict recovery** — keep the current value, restore the recorded original or defer the decision
 - **Sleep Now and countdown** — the 0.5.0 preview requires an active, verified settings session and sleep-capable power access. A countdown can be canceled and never rearms on restart.
-- **Diagnostics** — use the Diagnostics button or Option-click the menu bar icon to inspect reported sleep sessions, wake reasons, USB devices and current settings. Diagnostics is available before power setup. The 0.5.0 preview also shows active sleep assertions from apps and system services while Diagnostics is visible. These observations have no effect on power settings or Sleep Now.
-- **Sleep and settings recap** — Last Sleep shows the latest macOS-reported interval and flags missing or independent wake evidence. Last Change shows the recorded values for the latest Benzo settings session, alongside a saved sleep-request outcome for that session when available. A recorded value describes the session evidence. Current Settings shows the separate macOS readback.
+- **Diagnostics** — open Diagnostics or Option-click the menu bar icon to inspect reported sleep sessions, wake reasons, USB devices and current settings. Diagnostics is available before power setup. The 0.5.0 preview also shows active sleep assertions from apps and system services while Diagnostics is visible. These observations have no effect on power settings or Sleep Now.
+- **Sleep and settings recap (0.5.0 preview)** — Last Sleep shows the latest macOS-reported interval and flags missing or independent wake evidence. Last Change shows the recorded values for the latest Benzo settings session, alongside a saved sleep-request outcome for that session when available. A recorded value describes the session evidence. Current Settings shows the separate macOS readback.
 - **Account-specific setup** — the command checks the setup account's UID and persistent local account identity; another account cannot inherit access by reusing a user ID
 - **Manual update check** — Check for Updates validates stable release metadata from
   the fixed GitHub repository. View Release opens that release’s page for manual
@@ -110,6 +144,18 @@ what Benzo stores on your Mac and what the website does.
   when the popover closes.
 
 ### Recovery and removal
+
+Before you remove or replace Benzo, switch it off and verify that your settings
+have been restored. If a value changed outside Benzo, review the conflict.
+In v0.4.0, **Keep Current** leaves that value alone. **Restore Recorded Original
+Anyway** asks Benzo to overwrite it with the captured value. **Defer** leaves
+the decision open. If you’re unsure, preserve the app and its recovery records.
+
+Once the session is resolved and Benzo is off, you can revoke access through
+**Manage Power Access → Advanced → Remove Power Access**. Confirm removal to
+delete the recognized rule and installed command. The account ownership and
+recovery records remain. Deleting the app alone leaves settings and permissions
+in place.
 
 Legacy recovery is administrator-assisted: historical flat originals do not
 establish profile identity, and the app will not infer or adopt those values.
@@ -119,7 +165,8 @@ administrator action after recovery and verification. Removing the app is not
 verified restoration or permission-rule retirement. The cask preserves the
 backup and existing rule during removal. Do not delete invalid or unreadable
 evidence to reactivate the app. Seek help through
-[GitHub issues](https://github.com/chrisrogers37/benzo/issues).
+[GitHub issues](https://github.com/chrisrogers37/benzo/issues). Share only
+redacted details. Keep private backups and full logs off public issues.
 
 Legacy backup bytes, an unretired rule, or saved legacy-active state without a
 final journal keep normal controls unavailable. This version has no in-app legacy acknowledgement or
@@ -143,14 +190,10 @@ GeneratedUID and accepts bounded, typed requests. Root-owned account and executi
 evidence stays in `/private/var/db/com.benzo.command` (0700, files 0600). Missing,
 corrupt or interrupted evidence fails closed; no administrator credentials are stored.
 
-Open the app from Applications, then complete setup. Before repair, removal or app
-replacement, restore or resolve the settings session. **Manage Power Access →
-Advanced → Remove Power Access** requires confirmation and resolved Off. It removes
-only the exact recognized rule and installed command, retaining account ownership and recovery
-records. Removal is not restoration or account transfer. Reinstallation requires
+Before repair, restore or resolve the settings session. Reinstallation requires
 explicit setup and retains the original owner. If revocation or a missing tool
 prevents restoration, preserve the app and records for administrator-assisted
-recovery; do not delete evidence to bypass the gate.
+recovery. Do not delete evidence to bypass the gate.
 
 Historical daemon builds may leave a service and `/private/var/db/com.benzo.helper`
 state. Restore with the old build and resolve those artifacts explicitly before
@@ -158,6 +201,18 @@ switching to the command architecture. The new app does not adopt or erase old
 daemon authority, legacy flat backups, or old sudoers rules automatically.
 The remaining installation and native checks are in the
 [account-free acceptance checklist](docs/account-free-acceptance.md).
+
+## Native command execution
+
+The read runner has bounded time and output, with separate stdout/stderr capture.
+The recovery transport uses unprivileged per-profile reads and the installed
+one-shot command through noninteractive `sudo` for exact-cell writes. The command
+invokes fixed `/usr/bin/pmset` argument arrays, serializes admission, checks expected
+values and durable revisions, and preserves uncertain execution across invocations.
+AppleScript requests administrator approval only for explicit setup, repair/update
+or removal; ordinary controls never fall back to an authorization prompt.
+Request completion and subsequent readback are separate evidence; neither
+establishes physical sleep behavior.
 
 ## Requirements
 
@@ -238,15 +293,7 @@ it to `src/landing/NativeAppDemo.jsx`; `src/design/appPresentation.js` owns its
 native presentation reference. Native UI changes must match this active demo.
 Unbundled `BenzoHybrid`, `BenzoMockup` and their historical tests remain unchanged.
 
-The read runner has bounded time and output, with separate stdout/stderr capture.
-The recovery transport uses unprivileged per-profile reads and the installed
-one-shot command through noninteractive `sudo` for exact-cell writes. The command
-invokes fixed `/usr/bin/pmset` argument arrays, serializes admission, checks expected
-values and durable revisions, and preserves uncertain execution across invocations.
-AppleScript requests administrator approval only for explicit setup, repair/update
-or removal; ordinary controls never fall back to an authorization prompt.
-Request completion and subsequent readback are separate evidence; neither
-establishes physical sleep behavior.
+## Continuous integration and delivery
 
 The `build` workflow runs web tests/build, full-Xcode Debug/Release builds and core tests, and
 uploads a seven-day universal `.xcarchive` with distribution signing disabled plus

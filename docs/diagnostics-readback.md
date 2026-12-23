@@ -1,7 +1,7 @@
 # Diagnostics layout and USB readback
 
-Diagnostics uses full-width, leading-aligned sections with a 16-point content
-inset, readable system headings and wrapping rows. Current Settings shows readable
+The 0.5.0 preview uses a 350-point panel with a 19-point leading inset.
+Expand **Connected devices** to inspect USB reports. **Current settings** shows readable
 names/values alongside raw keys/values. An absent value remains **Not reported**;
 unknown numeric values remain visible. “Current values reported by macOS.”
 describes readback only, not proof of physical sleep or USB power loss.
@@ -23,23 +23,23 @@ omitted. Reports and synthetic fixtures retain no serial-number fields.
 
 Injected regressions cover discovery selection, both recursive formats, supported
 empty versus unsupported, malformed and partial captures, missing identities,
-power semantics and observed-setting presentation. The active web demo mirrors
-these states and refreshes simulated settings on Diagnostics entry; historical
-unbundled mockups remain unchanged. Its empty sleep history and illustrative USB
-rows are simulated examples, not observations of the visitor’s Mac.
+power semantics and observed-setting presentation. The website demo opens on a fictional
+sleep report with a paired wake. The First launch example starts with an empty
+history. Opening Diagnostics refreshes simulated settings. All USB devices and
+power readings in the demo are fictional.
 
 ## Acceptance still requiring the installed native app
 
-- Compare native empty/loading/failure/populated sections at the 320-point width,
+- Compare native empty/loading/failure/populated sections at the 350-point width,
   including many USB devices, long names and the bottom of Current Settings.
 - Check Tab/Shift-Tab, arrows, Page Up/Down, Back/Escape, short-screen scrolling and
   VoiceOver headings/rows without losing the existing focus indication.
 - Investigate the blue strip below the header in the November 16 native screenshot.
   A clipped native scroll focus ring is a hypothesis, not a confirmed diagnosis.
-  This change leaves scroll focusability and keyboard handlers intact.
+  Check the focus ring with the current header and scroll layout.
 - Check native USB enumeration on the owner’s hardware after a separately
   authorized install. Physical sleep/wake and USB power behavior remain a separate
   acceptance task; no such result follows from these read-only diagnostics.
 
-This work does not install, launch, quit or replace the native app, change power
-access/settings, add a sleep-prevention list, or publish a native release.
+For the separate, read-only **Awake now** section, see
+[live sleep observations](live-sleep-assertions.md).

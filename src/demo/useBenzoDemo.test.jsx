@@ -2,7 +2,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import NativeAppDemo from '../landing/NativeAppDemo'
-import { benzoDemoReducer as reduce, canSleep, initialDemoState, maximumSleepTickGap, projectLastChange, useBenzoDemo } from './useBenzoDemo'
+import { benzoDemoReducer as reduce, canSleep, initialDemoState, maximumSleepTickGap } from './benzoDemoReducer'
+import { projectLastChange } from './powerSettings'
+import { useBenzoDemo } from './useBenzoDemo'
 
 afterEach(cleanup)
 const arm = (state = initialDemoState(), minutes = 5, now = 0) => reduce(state, { type: 'scheduleSleep', minutes, now })
@@ -29,7 +31,7 @@ function fakeTime() {
 }
 
 function Demo({ time }) {
-  const [state, dispatch] = useBenzoDemo(time)
+  const [state, dispatch] = useBenzoDemo({ ...time, initial: initialDemoState })
   return <NativeAppDemo state={state} dispatch={dispatch} />
 }
 const click = name => fireEvent.click(screen.getByRole('button', { name, exact: true }))
@@ -60,7 +62,7 @@ describe('sleep observations in the active demo', () => {
     vi.useFakeTimers()
     const value = { processes: [], kernelSummary: 'No kernel assertions reported', kernelDetails: [], sleepPreventers: [] }
     const read = vi.fn(async () => ({ status: 'success', value }))
-    const { result, unmount } = renderHook(() => useBenzoDemo({ assertionRead: read }))
+    const { result, unmount } = renderHook(() => useBenzoDemo({ initial: initialDemoState, assertionRead: read }))
     const before = captured(result.current[0])
     expect(read).not.toHaveBeenCalled()
     await act(async () => result.current[1]({ type: 'diagnostics' }))
@@ -86,14 +88,15 @@ describe('sleep observations in the active demo', () => {
 
   it('renders the live section and its refresh control inside the keyboard scroll region', async () => {
     render(<Demo />)
-    await act(async () => click('Diagnostics'))
-    const heading = screen.getByRole('heading', { name: 'Keeping Your Mac Awake' })
+    click('Back')
+    await act(async () => click('View diagnostics'))
+    const heading = screen.getByRole('heading', { name: 'Awake now' })
     expect(heading.closest('[role="region"]').getAttribute('tabindex')).toBe('0')
     expect(screen.getByText('Playing audio')).toBeTruthy()
     expect(screen.getByText('Backing up files')).toBeTruthy()
     await act(async () => click('Refresh sleep activity'))
     click('Back')
-    expect(screen.queryByRole('heading', { name: 'Keeping Your Mac Awake' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Awake now' })).toBeNull()
   })
 })
 
@@ -171,7 +174,7 @@ describe('sleep admission and countdown reducer', () => {
     state = tick(state, 300_000)
     expect(state.sleepRequestInFlight).toBe(true)
     expect(state.sleepTimer).toBeNull()
-    expect(state.sleepMessage).toBe('Requesting Sleep…')
+    expect(state.sleepMessage).toBe('Requesting sleep…')
     expect(captured(state)).toEqual(captured(before))
     expect(tick(state, 300_100, generation)).toBe(state)
     expect(reduce(state, { type: 'sleep' }).sleepRequestGeneration).toBe(state.sleepRequestGeneration)
@@ -211,10 +214,13 @@ describe('sleep admission and countdown reducer', () => {
     const first = arm()
     const second = arm(first, 15, 500)
     expect(tick(second, 300_000, first.sleepTimer.generation)).toBe(second)
-    const reset = arm(reduce(second, { type: 'reset' }))
+    const reset = reduce(second, { type: 'sleepTimer', now: 0 })
+    expect(reset.sleepTimer).toBeTruthy()
     expect(tick(reset, 900_500, second.sleepTimer.generation)).toBe(reset)
     const pending = reduce(reset, { type: 'sleep' })
-    const replacement = reduce(reduce(pending, { type: 'reset' }), { type: 'sleep' })
+    const resetActive = reduce(reduce(reduce(pending, { type: 'reset' }), { type: 'active' }), { type: 'applySucceeded' })
+    const replacement = reduce(resetActive, { type: 'sleep' })
+    expect(replacement.sleepRequestInFlight).toBe(true)
     expect(reduce(replacement, { type: 'sleepRequestSettled', generation: pending.sleepRequestGeneration })).toBe(replacement)
     const launch = reduce(first, { type: 'firstLaunch' })
     expect(tick(launch, 300_000, first.sleepTimer.generation)).toBe(launch)
@@ -257,6 +263,24 @@ describe('sleep admission and countdown reducer', () => {
     }
   })
 
+  it.each([
+    { type: 'operationFailed', uncertain: true },
+    { type: 'helperReadinessChanged', readiness: 'connectionUnavailable' },
+    { type: 'legacyUnknown' },
+  ])('retains unresolved $type evidence on restart without rearming a timer', action => {
+    const unresolved = reduce(arm(), action)
+    const closed = reduce(reduce(unresolved, { type: 'quit' }), { type: 'quitAnyway' })
+    expect(closed.running).toBe(false)
+    const reopened = reduce(closed, { type: 'restart' })
+    expect(reopened).toMatchObject({
+      running: true, open: true, view: 'main', phase: 'recoveryRequired', quitPending: false,
+      operation: unresolved.operation, helperReadiness: unresolved.helperReadiness, legacyUnknown: unresolved.legacyUnknown,
+      sleepTimer: null, settingsEvidence: unresolved.settingsEvidence,
+    })
+    expect(captured(reopened)).toEqual(captured(unresolved))
+    expect(canSleep(reopened)).toBe(false)
+  })
+
   it('keeps old-tool apply and restore working, requiring an explicit Off update for sleep', () => {
     let state = { ...initialDemoState(false), sleepCapability: false }
     state = reduce(reduce(state, { type: 'active' }), { type: 'applySucceeded' })
@@ -280,15 +304,15 @@ describe('sleep simulation and accessible controls', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sleep in 5 minutes' }))
     click(`Sleep in ${minutes} minutes`)
     expect(screen.queryByRole('group', { name: 'Sleep timer duration' })).toBeNull()
-    const cancel = screen.getByRole('button', { name: 'Cancel sleep timer' })
+    const cancel = screen.getByRole('button', { name: 'Cancel timer' })
     expect(document.activeElement).toBe(cancel)
     expect(cancel.getAttribute('aria-description')).toBe(`${minutes}:00 remaining`)
     click('Benzo menu')
     time.next(1700)
     click('Benzo menu')
-    expect(screen.getByRole('button', { name: 'Cancel sleep timer' }).getAttribute('aria-description')).toBe(`${minutes - 1}:59 remaining`)
-    click('Cancel sleep timer')
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sleep Now' }))
+    expect(screen.getByRole('button', { name: 'Cancel timer' }).getAttribute('aria-description')).toBe(`${minutes - 1}:59 remaining`)
+    click('Cancel timer')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sleep now' }))
     expect(time.pending.size).toBe(0)
   })
 
@@ -298,17 +322,17 @@ describe('sleep simulation and accessible controls', () => {
     fireEvent.keyDown(document.activeElement, { key: 'Escape' })
     expect(screen.queryByRole('group', { name: 'Sleep timer duration' })).toBeNull()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sleep timer' }))
-    expect(screen.getByRole('button', { name: 'Sleep Now' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Sleep now' })).toBeTruthy()
   })
 
   it.each(['immediate', 'timer'])('shares the pending and result path for %s sleep without mutating settings', mode => {
     const time = fakeTime()
-    const { result } = renderHook(() => useBenzoDemo(time))
+    const { result } = renderHook(() => useBenzoDemo({ ...time, initial: initialDemoState }))
     const before = result.current[0]
     act(() => result.current[1](mode === 'immediate' ? { type: 'sleep' } : { type: 'scheduleSleep', minutes: 5 }))
     if (mode === 'timer') for (let second = 0; second < 300; second++) time.next()
     expect(result.current[0].sleepRequestInFlight).toBe(true)
-    expect(result.current[0].sleepMessage).toBe('Requesting Sleep…')
+    expect(result.current[0].sleepMessage).toBe('Requesting sleep…')
     expect(time.pending.size).toBe(1)
     time.next(400)
     expect(result.current[0].sleepMessage).toBe('Sleep request sent.')
@@ -320,14 +344,15 @@ describe('sleep simulation and accessible controls', () => {
   it('keeps a queued quit waiting while rendering the sent-request state honestly', () => {
     const time = fakeTime()
     render(<Demo time={time} />)
-    click('Sleep Now')
-    expect(screen.getByRole('button', { name: 'Requesting Sleep…' }).disabled).toBe(true)
+    click('Sleep now')
+    expect(screen.getByRole('button', { name: 'Requesting sleep…' }).disabled).toBe(true)
     expect(screen.getByRole('button', { name: 'Sleep timer' }).disabled).toBe(true)
-    expect(screen.getByRole('button', { name: 'Restore Settings' }).disabled).toBe(true)
+    expect(screen.getByRole('button', { name: 'Restore settings' }).disabled).toBe(true)
     expect(screen.getByRole('switch', { name: 'Restore captured settings' }).disabled).toBe(true)
-    expect(screen.getByRole('button', { name: 'Manage Power Access' }).disabled).toBe(true)
-    click('Quit')
-    expect(screen.getByRole('button', { name: 'Requesting Sleep…' })).toBeTruthy()
+    click('More options')
+    expect(screen.getByRole('button', { name: 'Manage power access' }).disabled).toBe(true)
+    click('Quit Benzo')
+    expect(screen.getByRole('button', { name: 'Requesting sleep…' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Quit Anyway' })).toBeNull()
     time.next(400)
     expect(screen.getByText('Demo closed.')).toBeTruthy()
@@ -335,14 +360,16 @@ describe('sleep simulation and accessible controls', () => {
 
   it('uses injected clock elapsed time to cancel a resumed callback and ignores it after reset/rearm', () => {
     const time = fakeTime()
-    const { result } = renderHook(() => useBenzoDemo(time))
+    const { result } = renderHook(() => useBenzoDemo({ ...time, initial: initialDemoState }))
     act(() => result.current[1]({ type: 'scheduleSleep', minutes: 5 }))
     const oldCallback = [...time.pending.values()][0].callback
     time.next(300_001)
     expect(result.current[0].sleepTimer).toBeNull()
     expect(result.current[0].sleepRequestInFlight).toBe(false)
     act(() => result.current[1]({ type: 'reset' }))
+    act(() => result.current[1]({ type: 'active' }))
     act(() => result.current[1]({ type: 'scheduleSleep', minutes: 15 }))
+    expect(result.current[0].sleepTimer).toBeTruthy()
     const next = result.current[0]
     act(oldCallback)
     expect(result.current[0]).toBe(next)
@@ -350,7 +377,7 @@ describe('sleep simulation and accessible controls', () => {
 
   it.each(['pagehide', 'pageshow', 'visibilitychange'])('cancels browser interruption %s without replaying on resume', eventName => {
     const time = fakeTime()
-    const { result } = renderHook(() => useBenzoDemo(time))
+    const { result } = renderHook(() => useBenzoDemo({ ...time, initial: initialDemoState }))
     act(() => result.current[1]({ type: 'scheduleSleep', minutes: 5 }))
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
     try {
@@ -366,11 +393,15 @@ describe('sleep simulation and accessible controls', () => {
   it('shows only the old-tool upgrade hint and exposes explicit update while Off', () => {
     const old = { ...initialDemoState(false), sleepCapability: false }
     const { rerender } = render(<NativeAppDemo state={old} dispatch={vi.fn()} />)
-    expect(screen.getByRole('button', { name: 'Sleep Now' }).disabled).toBe(true)
+    expect(screen.queryByRole('button', { name: 'Sleep now' })).toBeNull()
     expect(screen.getByRole('switch', { name: 'Apply selected settings' }).disabled).toBe(false)
+    expect(screen.getByRole('button', { name: 'Manage power access' })).toBeTruthy()
+    expect(screen.getByText('Update power access to enable Sleep Now and its timer.')).toBeTruthy()
+    rerender(<NativeAppDemo state={{ ...initialDemoState(true), sleepCapability: false }} dispatch={vi.fn()} />)
+    expect(screen.getByRole('button', { name: 'Sleep now' }).disabled).toBe(true)
     expect(screen.getByText('Update power access to enable Sleep Now and its timer.')).toBeTruthy()
     rerender(<NativeAppDemo state={{ ...old, view: 'setup' }} dispatch={vi.fn()} />)
     expect(screen.getByRole('button', { name: 'Advanced' }).getAttribute('aria-expanded')).toBe('true')
-    expect(screen.getByRole('button', { name: 'Repair / Update Power Access' }).disabled).toBe(false)
+    expect(screen.getByRole('button', { name: 'Repair / update power access' }).disabled).toBe(false)
   })
 })

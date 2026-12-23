@@ -5,7 +5,7 @@ import { exampleReadings, settingOptions } from '../design/appPresentation'
 export const { pink, pinkSoft, pinkGlow, pinkBorder } = brandColors
 export const SLEEP_SESSIONS = exampleReadings.sleepSessions
 export const USB_DEVICES = exampleReadings.usbDevices
-// Historical mockup only; the active demo has no sleep timer.
+// Historical mockup only. The active timer uses sleepPresets in benzoDemoReducer.
 export const SLEEP_TIMER_MINUTES = [5, 15, 30, 60]
 export const SETTING_OPTIONS = settingOptions
 

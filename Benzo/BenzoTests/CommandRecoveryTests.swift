@@ -360,7 +360,8 @@ final class CommandRecoveryTests: XCTestCase {
         XCTAssertEqual(try store.loadFence()?.commandAcknowledged, true)
         XCTAssertNil(transport.authority.state.pending)
         XCTAssertEqual(transport.executions.count, 1)
-        await relaunched.resolveConflict(commandRecoveryNap, choice: .keepCurrent)
+        let reviewed = try XCTUnwrap(relaunched.conflicts.first)
+        await relaunched.resolveConflict(reviewed, choice: .keepCurrent)
         XCTAssertEqual(relaunched.state, .off)
         XCTAssertEqual(transport.executions.count, 1)
     }

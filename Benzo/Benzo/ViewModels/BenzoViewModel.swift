@@ -14,6 +14,8 @@ final class BenzoViewModel: ObservableObject {
 
     @Published private(set) var controlState: ControlState = .checking
     @Published private(set) var conflicts: [RecoveryConflict] = []
+    var conflictsAreCurrent: Bool { dependencies.coordinator.conflictsAreCurrent }
+    @Published private(set) var selectionAlreadyMatched = false
     @Published private(set) var unavailableSettings: [SleepSetting: String] = [:]
     @Published private(set) var executionUncertain = false
     @Published private(set) var hasSession = false
@@ -48,11 +50,21 @@ final class BenzoViewModel: ObservableObject {
         }
     }
     @Published private(set) var sleepRemainingSeconds: Int?
-    @Published private(set) var sleepMessage: String?
+    @Published private var timerCanceled = false
+    var sleepMessage: String? {
+        guard sleepRemainingSeconds == nil,
+              !sleepAdmissionInProgress || dependencies.coordinator.sleepRequestInFlight else { return nil }
+        return timerCanceled ? "Sleep timer canceled." : dependencies.coordinator.sleepMessage
+    }
     @Published private(set) var sleepRequestInFlight = false
     @Published private(set) var supportsSleep = false
     @Published var errorMessage: String?
 
+    enum Panel { case home, power, lastChange }
+    @Published var panel: Panel = .home
+    // Only the most recent sleep entry may return to Home. Discard the rest of
+    // the report on Back and discard this entry when the popover closes.
+    @Published private(set) var lastSleep: SleepSession?
     @Published var showDiagnostics = false {
         didSet { if !showDiagnostics { closeDiagnostics() } }
     }
@@ -69,7 +81,6 @@ final class BenzoViewModel: ObservableObject {
     private let sleepCountdown: SleepCountdown
     private var sleepGeneration: UInt64 = 0
     private var sleepAdmissionInProgress = false
-    private var lastCoordinatorSleepMessage: String?
     private(set) var sleepTask: Task<Void, Never>?
     private(set) var startupTask: Task<Void, Never>?
     var onStateChange: ((ControlState) -> Void)?
@@ -94,20 +105,28 @@ final class BenzoViewModel: ObservableObject {
 
     var isActive: Bool { controlState.isActive }
     var isLoadingDiagnostics: Bool { sleepData.isLoading || usbDevices.isLoading || observedSettings.isLoading }
-    var isSelectionEditBlocked: Bool { controlState != .off || isPreparingToQuit }
+    var isSelectionEditBlocked: Bool { controlState != .off || dependencies.coordinator.admitted || isPreparingToQuit }
     var activeCount: Int { frozenSettings?.count ?? selectedSettings.count }
     var hasHelperAccess: Bool { helperReadiness == .ready && !isPerformingHelperSetup && !isPreparingToQuit }
-    var canToggleMaster: Bool { !sleepRequestInFlight && hasHelperAccess && ((controlState == .off && activeCount > 0) || isActive) }
-    var canRestore: Bool { !sleepRequestInFlight && hasHelperAccess && hasSession && !controlState.isBusy && !executionUncertain && conflicts.isEmpty }
+    var canToggleMaster: Bool {
+        !dependencies.coordinator.admitted && !sleepRequestInFlight && hasHelperAccess &&
+            ((controlState == .off && activeCount > 0) || isActive)
+    }
+    var canRestore: Bool {
+        !dependencies.coordinator.admitted && !sleepRequestInFlight && hasHelperAccess && hasSession &&
+            !controlState.isBusy && !executionUncertain && conflicts.isEmpty
+    }
     var canReplaceHelper: Bool {
         helperReadiness.supportsRepair && canChangeHelperInstallation
     }
     var canRemoveHelper: Bool {
         (helperReadiness == .ready || helperReadiness == .unavailable(.incompatible)) && canChangeHelperInstallation
     }
+    var canBeginHelperSetup: Bool {
+        !dependencies.coordinator.admitted && !isPerformingHelperSetup && !isRefreshingHelper && !isPreparingToQuit
+    }
     private var canChangeHelperInstallation: Bool {
-        controlState == .off && !hasSession &&
-            !executionUncertain && !sleepRequestInFlight && !isPerformingHelperSetup && !isRefreshingHelper && !isPreparingToQuit
+        canBeginHelperSetup && controlState == .off && !hasSession && !executionUncertain && !sleepRequestInFlight
     }
 
     var needsSleepAccessUpdate: Bool { helperReadiness == .ready && !supportsSleep }
@@ -132,7 +151,7 @@ final class BenzoViewModel: ObservableObject {
     func scheduleSleep(minutes: Int) {
         guard canSleep, SleepCountdown.presets.contains(minutes) else { return }
         sleepGeneration &+= 1
-        sleepMessage = nil
+        timerCanceled = false
         sleepCountdown.start(minutes: minutes)
     }
 
@@ -140,7 +159,7 @@ final class BenzoViewModel: ObservableObject {
         sleepGeneration &+= 1
         let wasScheduled = sleepRemainingSeconds != nil
         sleepCountdown.cancel()
-        if wasScheduled { sleepMessage = "Sleep timer canceled." }
+        if wasScheduled { timerCanceled = true }
     }
 
     func sleepNow() {
@@ -149,7 +168,7 @@ final class BenzoViewModel: ObservableObject {
         let generation = sleepGeneration
         sleepAdmissionInProgress = true
         sleepRequestInFlight = true
-        sleepMessage = nil
+        timerCanceled = false
         sleepTask = Task { [weak self] in
             guard let self else { return }
             await self.dependencies.coordinator.requestSleep {
@@ -227,7 +246,7 @@ final class BenzoViewModel: ObservableObject {
     }
 
     private func performHelperSetup(_ action: () async throws -> HelperReadiness) async {
-        guard !isPerformingHelperSetup, !isRefreshingHelper, !isPreparingToQuit else { return }
+        guard canBeginHelperSetup else { return }
         cancelScheduledSleep()
         isPerformingHelperSetup = true
         helperSetupError = nil
@@ -239,6 +258,7 @@ final class BenzoViewModel: ObservableObject {
     }
 
     func reconcile() async {
+        selectionAlreadyMatched = false
         await dependencies.coordinator.reconcile()
         await refreshHelperReadiness()
     }
@@ -260,6 +280,7 @@ final class BenzoViewModel: ObservableObject {
     }
 
     func toggleMaster() async {
+        selectionAlreadyMatched = false
         cancelScheduledSleep()
         errorMessage = nil
         guard requireHelperAccess() else { return }
@@ -268,7 +289,10 @@ final class BenzoViewModel: ObservableObject {
             guard requireHelperAccess() else { return }
         }
         if isActive { await dependencies.coordinator.restore() }
-        else if controlState == .off { await dependencies.coordinator.apply(settings: selectedSettings) }
+        else if controlState == .off {
+            await dependencies.coordinator.apply(settings: selectedSettings)
+            selectionAlreadyMatched = dependencies.coordinator.selectionAlreadyMatched
+        }
         await refreshHelperReadiness()
     }
 
@@ -282,6 +306,7 @@ final class BenzoViewModel: ObservableObject {
             errorMessage = unavailableSettings[setting]
             return
         }
+        selectionAlreadyMatched = false
         settingStates[setting] = !(settingStates[setting] ?? false)
         dependencies.preferences.set(Dictionary(uniqueKeysWithValues: settingStates.map { ($0.key.rawValue, $0.value) }),
                                      forKey: BenzoPreferenceKey.settingStates)
@@ -302,10 +327,11 @@ final class BenzoViewModel: ObservableObject {
     }
 
     func resolveConflict(_ conflict: RecoveryConflict, choice: ConflictChoice) async {
+        guard conflictsAreCurrent, conflicts.contains(conflict) else { return }
         cancelScheduledSleep()
         guard !isPreparingToQuit else { errorMessage = Self.quitInProgressReason; return }
         if choice == .restoreOriginal, !requireHelperAccess() { return }
-        await dependencies.coordinator.resolveConflict(conflict.cell, choice: choice)
+        await dependencies.coordinator.resolveConflict(conflict, choice: choice)
         await refreshHelperReadiness()
     }
 
@@ -332,6 +358,29 @@ final class BenzoViewModel: ObservableObject {
 
     // AppKit owns the terminateLater / Retry / Stay Open / Quit Anyway decision.
     func quit() { dependencies.terminate() }
+
+    var needsRecovery: Bool {
+        if case .recoveryRequired = controlState { return true }
+        return false
+    }
+
+    func preparePopover(diagnostics: Bool) {
+        showHelperSetup = false
+        panel = (isActive || needsRecovery || hasSession) ? .power : .home
+        showDiagnostics = diagnostics
+    }
+
+    func returnFromDiagnostics() {
+        if case .success(let report) = sleepData { lastSleep = report.sessions.first }
+        showDiagnostics = false
+        panel = .home
+    }
+
+    func popoverClosed() {
+        selectionAlreadyMatched = false
+        closeDiagnostics()
+        lastSleep = nil
+    }
 
     func loadDiagnostics() {
         guard !diagnosticVisitActive else { return }
@@ -372,6 +421,7 @@ final class BenzoViewModel: ObservableObject {
         guard diagnosticVisitActive, !sleepData.isLoading else { return }
         sleepReadGeneration += 1
         let generation = sleepReadGeneration
+        lastSleep = nil
         sleepData = .loading
         let dependencies = self.dependencies
         dependencies.runInBackground { [weak self] in
@@ -385,6 +435,7 @@ final class BenzoViewModel: ObservableObject {
 
     private func publishControlState() {
         controlState = dependencies.coordinator.state
+        if needsRecovery || isActive { panel = .power }
         conflicts = dependencies.coordinator.conflicts
         unavailableSettings = dependencies.coordinator.unavailable
         executionUncertain = dependencies.coordinator.executionUncertain
@@ -393,10 +444,7 @@ final class BenzoViewModel: ObservableObject {
         capturedAt = dependencies.coordinator.capturedAt
         settingsSessionSummary = dependencies.coordinator.settingsSessionSummary
         sleepRequestInFlight = sleepAdmissionInProgress || dependencies.coordinator.sleepRequestInFlight
-        if dependencies.coordinator.sleepMessage != lastCoordinatorSleepMessage {
-            lastCoordinatorSleepMessage = dependencies.coordinator.sleepMessage
-            if let message = lastCoordinatorSleepMessage { sleepMessage = message }
-        }
+        if controlState == .applying { timerCanceled = false }
         if !sleepEligibility && !sleepAdmissionInProgress { cancelScheduledSleep() }
         onStateChange?(controlState)
     }

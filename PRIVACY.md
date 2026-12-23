@@ -39,8 +39,11 @@ The v0.4.0 download does not include this feature.
   failure in memory and pauses further assertion reads for the app session.
   Benzo does not write diagnostic log files; macOS manages its own system logs.
   See [live sleep observations](docs/live-sleep-assertions.md).
-  Last Sleep uses the same bounded log read, and Last Change summarizes existing
-  recovery evidence. The recap creates no additional local records or network requests.
+  In the 0.5.0 preview, choosing **Back** from Diagnostics keeps just the latest
+  reported sleep entry in memory for the home screen, including its paired wake
+  if present. Closing the panel or starting another sleep history read clears
+  that entry. Last change summarizes existing recovery evidence. The home screen
+  starts no diagnostic reads and saves no new records.
 - **Permissions and writes:** the source observes metadata at
   `/private/etc/sudoers.d/benzo`; presence does not establish authorization.
   Explicit Set Up Power Access requests one administrator approval to install the

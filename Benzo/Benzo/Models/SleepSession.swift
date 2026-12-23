@@ -42,3 +42,22 @@ struct SleepSession: Identifiable {
         return "\(minutes)m"
     }
 }
+
+extension SleepSession {
+    /// An independent wake event or a DarkWake is never a duration endpoint.
+    var pairedWake: ReportedWake? {
+        guard let wake, wake.kind == .fullWake, wake.pairedSleepID == id,
+              wake.date > sleepTime else { return nil }
+        return wake
+    }
+}
+
+extension ReportedWake {
+    var displayReason: String {
+        switch reason {
+        case "EC.LidOpen", "LidOpen": return "Lid opened"
+        case .some(let text) where !text.isEmpty: return text
+        default: return "Not reported"
+        }
+    }
+}

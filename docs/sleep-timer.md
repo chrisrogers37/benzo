@@ -8,8 +8,8 @@ amends the earlier timer-removal scope only for the bounded behavior below.
 
 Apply the selected settings first. With a verified active session and compatible
 power access, Sleep Now sends one sleep request. The clock button offers 5, 15,
-30 and 60 minutes; choosing a preset starts a countdown. Clicking the countdown
-cancels it. Closing the panel retains it; Off, quit, setup, recovery, lost
+30 and 60 minutes. Choosing a preset starts a countdown. Choose **Cancel timer**
+to stop it. Closing the panel retains it. Off, quit, setup, recovery, lost
 eligibility and system sleep/wake cancel it. Restarting never rearms a timer,
 and waking never fires an overdue countdown.
 

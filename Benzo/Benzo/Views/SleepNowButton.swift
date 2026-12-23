@@ -1,103 +1,104 @@
 import SwiftUI
 
 struct SleepNowButton: View {
-    let canSleep: Bool
-    let disabledReason: String?
-    let remainingSeconds: Int?
-    let isRequesting: Bool
-    let message: String?
-    let onSleep: () -> Void
-    let onSchedule: (Int) -> Void
-    let onCancel: () -> Void
+    @ObservedObject var viewModel: BenzoViewModel
+    var onCancel: (() -> Void)?
     @State private var showTimerPicker = false
-    @FocusState private var focusedControl: Control?
+    @State private var returnToTimer = false
+    @FocusState private var focus: Control?
+    @AccessibilityFocusState private var voiceFocus: Control?
     private enum Control: Hashable { case sleep, timer, cancel, preset(Int) }
 
-    private var countdown: String {
-        let seconds = max(0, remainingSeconds ?? 0)
-        return String(format: "%d:%02d", seconds / 60, seconds % 60)
-    }
-
     var body: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 0) {
-                if remainingSeconds != nil {
-                    Button { onCancel(); focusedControl = .sleep } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: "clock")
-                            Text("Sleep in \(countdown)").monospacedDigit()
-                            Image(systemName: "xmark").font(.system(size: 10))
-                        }
-                        .frame(maxWidth: .infinity).padding(.vertical, 10)
+        VStack(spacing: 9) {
+            if let seconds = viewModel.sleepRemainingSeconds {
+                countdown(seconds)
+            } else {
+                HStack(spacing: 2) {
+                    Button(action: viewModel.sleepNow) {
+                        Label(viewModel.sleepRequestInFlight ? "Requesting sleep…" : "Sleep now", systemImage: "moon")
                     }
-                    .accessibilityLabel("Cancel sleep timer")
-                    .accessibilityValue("\(countdown) remaining")
-                    .focused($focusedControl, equals: .cancel)
-                    .help("Cancel the countdown")
-                } else {
-                    Button(action: onSleep) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "moon.fill")
-                            Text(isRequesting ? "Requesting Sleep…" : "Sleep Now")
-                        }
-                        .frame(maxWidth: .infinity).padding(.vertical, 10)
-                    }
-                    .disabled(!canSleep)
-                    .focused($focusedControl, equals: .sleep)
-                    .help(disabledReason ?? "Send a sleep request using your applied settings")
-                    Rectangle().fill(Color.white.opacity(0.5)).frame(width: 1, height: 18)
+                    .focused($focus, equals: .sleep)
+                    .accessibilityFocused($voiceFocus, equals: .sleep)
+                    .help(viewModel.sleepDisabledReason ?? "Send a sleep request using the applied settings")
                     Button {
                         showTimerPicker.toggle()
-                        if showTimerPicker { focusedControl = .preset(5) }
+                        if showTimerPicker { setFocus(.preset(5)) }
                     } label: {
-                        Image(systemName: "clock").frame(width: 40).padding(.vertical, 10)
+                        HStack(spacing: 6) {
+                            Image(systemName: "clock")
+                            Image(systemName: "chevron.down").font(.system(size: 10))
+                        }
                     }
-                    .disabled(!canSleep)
+                    .frame(width: 60)
                     .accessibilityLabel("Sleep timer")
                     .accessibilityValue(showTimerPicker ? "Expanded" : "Collapsed")
-                    .focused($focusedControl, equals: .timer)
-                    .help(disabledReason ?? "Choose a sleep countdown")
-                }
-            }
-            .buttonStyle(.plain)
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundColor(.white)
-            .background(Capsule().fill(canSleep || remainingSeconds != nil ? BenzoTheme.accentControl : BenzoTheme.accent.opacity(0.5)))
-            .overlay {
-                Capsule().stroke(focusedControl == .sleep || focusedControl == .timer || focusedControl == .cancel ? BenzoTheme.accentControl : .clear, lineWidth: 2)
-                    .padding(-3).allowsHitTesting(false)
-            }
-
-            if showTimerPicker && canSleep && remainingSeconds == nil {
-                HStack(spacing: 8) {
-                    ForEach([5, 15, 30, 60], id: \.self) { minutes in
-                        Button("\(minutes)m") {
-                            showTimerPicker = false
-                            onSchedule(minutes)
-                            focusedControl = .cancel
+                    .focused($focus, equals: .timer)
+                    .accessibilityFocused($voiceFocus, equals: .timer)
+                    .help(viewModel.sleepDisabledReason ?? "Choose a sleep countdown")
+                    .onAppear {
+                        if returnToTimer {
+                            returnToTimer = false
+                            setFocus(.timer)
                         }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(BenzoTheme.accentControl)
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(Capsule().stroke(BenzoTheme.accentControl, lineWidth: 1))
-                        .focused($focusedControl, equals: .preset(minutes))
-                        .overlay {
-                            Capsule().stroke(focusedControl == .preset(minutes) ? BenzoTheme.accentControl : .clear, lineWidth: 2)
-                                .padding(-3).allowsHitTesting(false)
-                        }
-                        .accessibilityLabel("Sleep in \(minutes) minutes")
                     }
                 }
-                .padding(.top, 4)
+                .buttonStyle(PaperButton())
+                .disabled(!viewModel.canSleep)
+
+                if showTimerPicker && viewModel.canSleep {
+                    HStack(spacing: 6) {
+                        ForEach(SleepCountdown.presets, id: \.self) { minutes in
+                            Button("\(minutes) min") {
+                                showTimerPicker = false
+                                viewModel.scheduleSleep(minutes: minutes)
+                            }
+                            .buttonStyle(PaperButton(.secondary))
+                            .focused($focus, equals: .preset(minutes))
+                            .accessibilityFocused($voiceFocus, equals: .preset(minutes))
+                            .accessibilityLabel("Sleep in \(minutes) minutes")
+                        }
+                    }
+                }
+
+                if let reason = viewModel.sleepDisabledReason {
+                    Text(reason).foregroundColor(BenzoTheme.textMuted)
+                }
             }
-            if let message {
-                Text(message).font(.system(size: 10)).foregroundColor(BenzoTheme.textMuted)
-                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            if let message = viewModel.sleepMessage {
+                Text(message).foregroundColor(BenzoTheme.textMuted)
             }
         }
-        .onChange(of: canSleep) { if !$0 { showTimerPicker = false } }
-        .onChange(of: remainingSeconds != nil) { if $0 { showTimerPicker = false } }
-        .onExitCommand(perform: showTimerPicker ? { showTimerPicker = false; focusedControl = .timer } : nil)
+        .multilineTextAlignment(.center)
+        .onChange(of: viewModel.canSleep) { if !$0 { showTimerPicker = false } }
+        .onExitCommand(perform: showTimerPicker ? { showTimerPicker = false; setFocus(.timer) } : nil)
+    }
+
+    private func setFocus(_ control: Control) {
+        focus = control
+        voiceFocus = control
+    }
+
+    private func countdown(_ remaining: Int) -> some View {
+        let time = String(format: "%d:%02d", remaining / 60, remaining % 60)
+        return VStack(spacing: 8) {
+            Image(systemName: "clock").font(.system(size: 20)).accessibilityHidden(true)
+            Text("Sleep in \(time)").font(.system(size: 25, weight: .bold)).monospacedDigit()
+            Button("Cancel timer") {
+                returnToTimer = onCancel == nil
+                viewModel.cancelScheduledSleep()
+                onCancel?()
+            }
+                .buttonStyle(PaperButton(.secondary))
+                .background(BenzoTheme.surface, in: RoundedRectangle(cornerRadius: 6))
+                .accessibilityValue("\(remaining / 60) minutes, \(remaining % 60) seconds remaining")
+                .focused($focus, equals: .cancel)
+                .accessibilityFocused($voiceFocus, equals: .cancel)
+                .onAppear { setFocus(.cancel) }
+        }
+        .foregroundColor(BenzoTheme.onPink)
+        .padding(17)
+        .background(BenzoTheme.pink, in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(BenzoTheme.text, lineWidth: 1))
     }
 }
