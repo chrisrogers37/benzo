@@ -21,7 +21,11 @@ final class OperationCoordinator {
     }
     var capturedAt: Date? { hasSession ? journal?.capturedAt : nil }
     var onChange: (() -> Void)?
-    private(set) var sleepMessage: String?
+    private var sleepFeedback: String?
+    var sleepMessage: String? {
+        // Match the recap's visibility during a settings or evidence refresh.
+        !admitted || sleepAdmissionActive ? sleepFeedback : nil
+    }
     private var sleepIntent: SleepIntent?
     // Track the latest attempt seen in this process, including an admission
     // that has not yet written an intent and supersedes an older saved result.
@@ -82,7 +86,7 @@ final class OperationCoordinator {
     private let legacyRule: () -> PermissionObservation
     private let incarnationID = UUID()
     private var journal: RecoveryJournal?
-    private var admitted = false
+    private(set) var admitted = false
     private var quitRequested = false
     private var idleWaiters: [CheckedContinuation<Void, Never>] = []
     /// An in-process persistence failure cannot be laundered by rereading a file
@@ -142,6 +146,7 @@ final class OperationCoordinator {
                 profiles: capture.profiles, cells: cells, operation: plan)
             try store.commitJournal(session)
             journal = session
+            sleepFeedback = nil
             publish(.applying)
             do {
                 try await execute(plan)
@@ -186,17 +191,19 @@ final class OperationCoordinator {
         } catch { fail(error) }
     }
 
-    func resolveConflict(_ cell: ManagedCell, choice: ConflictChoice) async {
-        guard begin() else { return }
+    func resolveConflict(_ reviewed: RecoveryConflict, choice: ConflictChoice) async {
+        guard conflictsAreCurrent, conflicts.contains(reviewed), reviewed.current != nil, begin() else { return }
         defer { end() }
+        let cell = reviewed.cell
         onChange?()
         do {
-            try await reconcileAdmitted()
-            guard !executionUncertain, conflicts.contains(where: { $0.cell == cell }),
+            try await reconcileAdmitted(reviewing: reviewed)
+            guard !executionUncertain, conflicts.contains(reviewed),
                   var current = journal, let index = current.cells.firstIndex(where: { $0.cell == cell && $0.owned }) else { return }
             let capture = try await transport.capture()
             // A disappeared profile cannot be accepted as a known current value.
             guard let value = capture.value(for: cell) else { throw invalid("This profile or setting is not currently observable. Recovery evidence was preserved.") }
+            guard value == reviewed.current else { throw conflictChanged }
             switch choice {
             case .keepCurrent:
                 current.cells[index].observed = value
@@ -223,7 +230,7 @@ final class OperationCoordinator {
         guard canAdmitSleep, isStillEligible(), let sessionID = activeSessionID, begin() else { return }
         sleepAdmissionActive = true
         reportedSleep = ReportedSleep(sessionID: sessionID, outcome: .notRun)
-        sleepMessage = nil
+        sleepFeedback = nil
         onChange?()
         defer { sleepAdmissionActive = false; end() }
         func valid() -> Bool {
@@ -256,7 +263,7 @@ final class OperationCoordinator {
             reportedSleep?.outcome = .unknown
             executionUncertain = true
             try store.commitSleepIntent(intent)
-            sleepMessage = "The sleep request is pending. It cannot be recalled after sending."
+            sleepFeedback = "The sleep request is pending. It cannot be recalled after sending."
             onChange?()
             let receipt = await transport.sendSleep(request)
             // No cancellation check here: from this point only authenticated
@@ -267,7 +274,7 @@ final class OperationCoordinator {
             try await persistSleepTerminal(receipt, intent: intent)
             try await reconcileAdmitted()
         } catch {
-            sleepMessage = error.localizedDescription
+            sleepFeedback = error.localizedDescription
             fail(error)
         }
     }
@@ -295,7 +302,6 @@ final class OperationCoordinator {
             reportedSleep = ReportedSleep(sessionID: intent.sessionID, request: intent.request, outcome: .unknown)
         }
         if intent.acknowledged, !sleepAcknowledgementPending, !sleepTerminalCommitFailed {
-            sleepMessage = intent.terminal?.message
             canReport = freshLoad
             return
         }
@@ -310,8 +316,7 @@ final class OperationCoordinator {
         }
         executionUncertain = true
         guard let receipt = await transport.reconcileSleep(intent.request), receipt.isTerminal else {
-            sleepMessage = "The sleep request is unresolved. Its command may still be running; refresh recovery before changing settings."
-            throw invalid(sleepMessage!)
+            throw invalid("The sleep request is unresolved. Its command may still be running; refresh recovery before changing settings.")
         }
         try await persistSleepTerminal(receipt, intent: intent)
         canReport = freshLoad
@@ -328,6 +333,7 @@ final class OperationCoordinator {
         }
         reportedSleep = ReportedSleep(sessionID: intent.sessionID, request: intent.request,
                                       verifiedTerminal: terminal, outcome: outcome)
+        sleepFeedback = terminal.message
     }
 
     private func persistSleepTerminal(_ receipt: PowerSleepReceipt, intent: SleepIntent) async throws {
@@ -349,7 +355,6 @@ final class OperationCoordinator {
         sleepTerminalCommitFailed = false
         sleepIntent = completed
         executionUncertain = false
-        sleepMessage = receipt.message
         // Terminal evidence must be durable before the root receipt is removed.
         try await acknowledgeSleep(completed)
     }
@@ -363,7 +368,6 @@ final class OperationCoordinator {
         try store.commitSleepIntent(acknowledged)
         sleepIntent = acknowledged
         sleepAcknowledgementPending = false
-        sleepMessage = intent.terminal?.message
     }
 
     func mayEditSelections() -> Bool {
@@ -416,6 +420,7 @@ final class OperationCoordinator {
         onChange?()
     }
     private func fail(_ error: Error) {
+        if !sleepAdmissionActive { sleepFeedback = nil }
         if reportedSleep?.request != nil { reportedSleep?.outcome = .unknown }
         publish(.recoveryRequired(error.localizedDescription))
     }
@@ -457,9 +462,15 @@ final class OperationCoordinator {
         return true
     }
 
+    private var conflictChanged: RecoveryEvidenceError {
+        invalid("The setting changed after you reviewed it. Check again before choosing.")
+    }
+
     /// Never dispatches mutations. A later boot permits observations and releases
     /// already-original cells; it does not replay an interrupted request.
-    private func reconcileAdmitted() async throws {
+    private func reconcileAdmitted(reviewing reviewed: RecoveryConflict? = nil) async throws {
+        let priorSessionID = journal?.sessionID
+        sleepFeedback = nil
         if reportedSleep?.request != nil { reportedSleep?.outcome = .unknown }
         try store.acquireLock()
         var receiptPending = false
@@ -481,6 +492,14 @@ final class OperationCoordinator {
         if !executionUncertain { uncertainBoot = nil; uncertainCommandToken = nil }
         let capture = try await transport.capture()
         updateAvailability(capture)
+        // Check the reviewed value before reconciliation can release an
+        // original-valued cell or replace the evidence behind a confirmation.
+        if let reviewed, !executionUncertain {
+            guard let reconciled, reconciled.sessionID == priorSessionID,
+                  let entry = reconciled.cells.first(where: { $0.cell == reviewed.cell && $0.owned }),
+                  entry.original == reviewed.original, entry.lastVerified == reviewed.lastVerified,
+                  capture.value(for: reviewed.cell) == reviewed.current else { throw conflictChanged }
+        }
         conflicts = []
         if executionUncertain {
             publish(.recoveryRequired("Execution is uncertain on this boot. Retry can observe settings, but cannot write, release ownership or prove restoration. Keep the evidence; a verified later boot permits read-only reconciliation."))
