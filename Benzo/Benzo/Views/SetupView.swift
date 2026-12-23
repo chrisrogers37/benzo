@@ -86,7 +86,7 @@ struct SetupView: View {
                     else { await viewModel.registerHelper() }
                 }
             }
-            .buttonStyle(PaperButton()).disabled(busy)
+            .buttonStyle(PaperButton()).disabled(!viewModel.canBeginHelperSetup)
         } else if readiness.supportsRepair {
             Button("Repair / update power access") { Task { await viewModel.replaceHelper() } }
                 .buttonStyle(PaperButton())

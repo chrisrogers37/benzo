@@ -233,7 +233,9 @@ final class RecoveryEngineTests: XCTestCase {
         XCTAssertEqual(store.journal?.cells.filter(\.owned).map(\.cell), [hib])
         XCTAssertNil(store.receipt)
 
-        await subject.resolveConflict(hib, choice: .keepCurrent)
+        await subject.reconcile()
+        guard let reviewed = subject.conflicts.first else { return XCTFail("Expected a conflict") }
+        await subject.resolveConflict(reviewed, choice: .keepCurrent)
         XCTAssertEqual(subject.state, .off)
         XCTAssertEqual(transport.writes.count, 6)
         XCTAssertEqual(transport.values[hib], 0)
@@ -261,7 +263,8 @@ final class RecoveryEngineTests: XCTestCase {
         let relaunched = engine(store, transport)
         await relaunched.reconcile()
         await relaunched.restore()
-        await relaunched.resolveConflict(acNap, choice: .keepCurrent)
+        let stale = RecoveryConflict(cell: acNap, original: 1, current: 0, lastVerified: nil)
+        await relaunched.resolveConflict(stale, choice: .keepCurrent)
         let quit = await relaunched.prepareToQuit()
         XCTAssertFalse(quit)
         XCTAssertTrue(relaunched.executionUncertain)
@@ -331,7 +334,8 @@ final class RecoveryEngineTests: XCTestCase {
         await subject.reconcile()
         XCTAssertEqual(subject.conflicts.map(\.cell), [hib])
         let writesBefore = transport.writes.count
-        await subject.resolveConflict(hib, choice: .keepCurrent)
+        guard let reviewed = subject.conflicts.first else { return XCTFail("Expected a conflict") }
+        await subject.resolveConflict(reviewed, choice: .keepCurrent)
         XCTAssertEqual(transport.writes.count, writesBefore)
         XCTAssertTrue(subject.hasSession)
         await subject.restore()
@@ -351,7 +355,9 @@ final class RecoveryEngineTests: XCTestCase {
         transport.values[hib] = 0
         await subject.restore()
         XCTAssertEqual(transport.writes.count, 1)
-        await subject.resolveConflict(hib, choice: .restoreOriginal)
+        await subject.reconcile()
+        guard let reviewed = subject.conflicts.first else { return XCTFail("Expected a conflict") }
+        await subject.resolveConflict(reviewed, choice: .restoreOriginal)
         XCTAssertEqual(transport.values[hib], 3)
         XCTAssertEqual(subject.state, .off)
     }

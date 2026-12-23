@@ -208,6 +208,93 @@ final class SleepAppTests: XCTestCase {
         XCTAssertTrue(harness.transport.sleepRequests.isEmpty)
     }
 
+    func testReviewedConflictMustMatchBothReadsBeforeKeepOrRestore() async {
+        for choice in [ConflictChoice.keepCurrent, .restoreOriginal] {
+            for read in [1, 2] {
+                let harness = FakeDependencies()
+                let viewModel = harness.makeViewModel()
+                await viewModel.reconcile()
+                await viewModel.toggleMaster()
+                harness.transport.values["hibernatemode"] = 0
+                await viewModel.reconcile()
+                guard let reviewed = viewModel.conflicts.first else { return XCTFail("Expected a conflict") }
+                let originalEvidence = harness.store.journal
+                let writes = harness.transport.writes
+                let target = harness.transport.captureCalls + read
+                harness.transport.beforeCapture = { [unowned harness] in
+                    if harness.transport.captureCalls == target {
+                        // Even a return to the original cannot release ownership
+                        // as a side effect of a decision about a different value.
+                        harness.transport.values["hibernatemode"] = read == 1 ? 3 : 25
+                    }
+                }
+                await viewModel.resolveConflict(reviewed, choice: choice)
+                XCTAssertEqual(harness.transport.captureCalls, target)
+                XCTAssertTrue(viewModel.needsRecovery)
+                XCTAssertFalse(viewModel.conflictsAreCurrent)
+                XCTAssertEqual(viewModel.conflicts, [reviewed])
+                XCTAssertEqual(harness.store.journal, originalEvidence)
+                XCTAssertNil(harness.store.receipt)
+                XCTAssertEqual(harness.transport.writes, writes)
+            }
+        }
+    }
+
+    func testApplyPreflightBlocksHelperChangesDuringTransientOff() async {
+        let harness = FakeDependencies()
+        let viewModel = harness.makeViewModel()
+        await viewModel.reconcile()
+        let target = harness.transport.captureCalls + 2
+        var checked = false
+        harness.transport.beforeCapture = { [unowned harness, unowned viewModel] in
+            guard harness.transport.captureCalls == target else { return }
+            checked = true
+            XCTAssertEqual(viewModel.controlState, .off)
+            XCTAssertFalse(viewModel.canBeginHelperSetup)
+            XCTAssertFalse(viewModel.canReplaceHelper)
+            XCTAssertFalse(viewModel.canRemoveHelper)
+            XCTAssertFalse(viewModel.canToggleMaster)
+            XCTAssertTrue(viewModel.isSelectionEditBlocked)
+            await viewModel.replaceHelper()
+            await viewModel.removeHelper()
+            XCTAssertEqual(harness.helperSetup.calls, ["refresh"])
+        }
+        await viewModel.toggleMaster()
+        XCTAssertTrue(checked)
+        XCTAssertTrue(viewModel.isActive)
+        await viewModel.toggleMaster()
+        XCTAssertTrue(viewModel.canReplaceHelper)
+        XCTAssertTrue(viewModel.canRemoveHelper)
+    }
+
+    func testSleepFeedbackCannotLeakIntoANewSettingsSession() async {
+        let (harness, viewModel) = await activeHarness()
+        viewModel.sleepNow()
+        await viewModel.sleepTask?.value
+        XCTAssertTrue(viewModel.sleepMessage?.contains("Physical sleep is not verified") == true)
+        await viewModel.toggleMaster()
+        await viewModel.toggleMaster()
+        XCTAssertTrue(viewModel.isActive)
+        XCTAssertNil(viewModel.sleepMessage)
+        await viewModel.reconcile()
+        XCTAssertNil(viewModel.settingsSessionSummary.sleepRequest)
+        XCTAssertNil(viewModel.sleepMessage)
+        XCTAssertEqual(harness.transport.sleepRequests.count, 1)
+    }
+
+    func testFailedEvidenceRefreshClearsOldSleepFeedback() async {
+        let (harness, viewModel) = await activeHarness()
+        viewModel.sleepNow()
+        await viewModel.sleepTask?.value
+        XCTAssertEqual(viewModel.settingsSessionSummary.sleepRequest, .sent)
+        harness.transport.captureError = RecoveryEvidenceError.invalid("Read failed.")
+        await viewModel.reconcile()
+        XCTAssertTrue(viewModel.needsRecovery)
+        XCTAssertEqual(viewModel.controlState.message, "Read failed.")
+        XCTAssertNil(viewModel.sleepMessage)
+        XCTAssertEqual(viewModel.settingsSessionSummary.sleepRequest, .unknown)
+    }
+
     func testSleepRecapHidesPreviousOutcomeDuringEvidenceRefresh() async {
         let (harness, viewModel) = await activeHarness()
         await harness.coordinator.requestSleep { true }
@@ -217,10 +304,12 @@ final class SleepAppTests: XCTestCase {
         var checkedDuringRead = false
         harness.transport.beforeCapture = {
             checkedDuringRead = true
+            XCTAssertNil(viewModel.sleepMessage)
             XCTAssertNil(viewModel.settingsSessionSummary.sleepRequest)
         }
         await harness.coordinator.reconcile()
         XCTAssertTrue(checkedDuringRead)
+        XCTAssertNil(viewModel.sleepMessage)
         XCTAssertNotEqual(viewModel.settingsSessionSummary.sleepRequest, .sent)
     }
 
@@ -265,7 +354,8 @@ final class SleepAppTests: XCTestCase {
         XCTAssertEqual(coordinator.settingsSessionSummary, .init(phase: .needsReview))
 
         let hibernate = ManagedCell(profile: .ac, key: .hibernatemode)
-        await coordinator.resolveConflict(hibernate, choice: .keepCurrent)
+        guard let reviewed = coordinator.conflicts.first else { return XCTFail("Expected a conflict") }
+        await coordinator.resolveConflict(reviewed, choice: .keepCurrent)
         harness.transport.values["hibernatemode"] = 3
         await coordinator.restore()
         let closed = coordinator.settingsSessionSummary
@@ -469,6 +559,7 @@ final class SleepAppTests: XCTestCase {
         viewModel.sleepNow()
         await viewModel.sleepTask?.value
         viewModel.scheduleSleep(minutes: 15)
+        XCTAssertNil(viewModel.sleepMessage)
         viewModel.cancelScheduledSleep()
         harness.coordinator.onChange?()
         XCTAssertEqual(viewModel.sleepMessage, "Sleep timer canceled.")
