@@ -70,14 +70,16 @@ function SleepControls({ state, dispatch, homeFocus }) {
   const cancelRef = useRef(null)
   const presetRef = useRef(null)
   const wasScheduled = useRef(scheduled)
+  const canceledHere = useRef(false)
   useEffect(() => {
     if (!eligible || scheduled) setPickerOpen(false)
     if (scheduled && !wasScheduled.current) cancelRef.current?.focus()
-    if (!scheduled && wasScheduled.current && eligible) (homeFocus ?? sleepRef).current?.focus()
+    if (!scheduled && canceledHere.current && eligible) (homeFocus ?? sleepRef).current?.focus()
+    canceledHere.current = false
     wasScheduled.current = scheduled
   }, [eligible, scheduled, homeFocus])
   useEffect(() => { if (pickerOpen) presetRef.current?.focus() }, [pickerOpen])
-  if (homeFocus && !scheduled) return <div className="bn-home-message" aria-live="polite">{state.sleepMessage}</div>
+  if (homeFocus && !scheduled) return <div className="bn-home-message" aria-live="polite">{state.phase === 'activeVerified' && state.sleepMessage}</div>
   return <div className="bn-sleep-wrap" onKeyDown={event => {
     if (event.key === 'Escape' && pickerOpen) {
       event.stopPropagation()
@@ -88,7 +90,10 @@ function SleepControls({ state, dispatch, homeFocus }) {
     {scheduled ? <div className="bn-timer">
       <AppSymbol name="clock" size={24} />
       <strong>Sleep in <span className="bn-countdown">{countdown}</span></strong>
-      <button ref={cancelRef} className="bn-secondary" aria-label={app.sleep.cancel} aria-description={`${countdown} remaining`} onClick={() => dispatch({ type: 'cancelScheduledSleep' })}>
+      <button ref={cancelRef} className="bn-secondary" aria-label={app.sleep.cancel} aria-description={`${countdown} remaining`} onClick={() => {
+        canceledHere.current = true
+        dispatch({ type: 'cancelScheduledSleep' })
+      }}>
         Cancel timer
       </button>
     </div> : <div className={`bn-sleep-capsule${eligible ? ' bn-sleep-enabled' : ''}`}>
@@ -384,12 +389,12 @@ export default function NativeAppDemo({ state, dispatch }) {
           {view === 'main' && <Power {...{ state, dispatch, setupRef, helperReady, recovery, statusTitle, statusMessage }} />}
         </div>
       </div>}
-      {!running && <div className="bn-closed">{copy.closed}<button onClick={() => dispatch({ type: 'reset' })}>{copy.restart} <span aria-hidden="true">↗</span></button></div>}
+      {!running && <div className="bn-closed">{copy.closed}<button onClick={() => dispatch({ type: 'restart' })}>{copy.restart} <span aria-hidden="true">↗</span></button></div>}
     </div>
     <div className="bn-demo-caption">
       <div className="bn-demo-toolbar" role="group" aria-label={copy.navigation}>
         <span>{copy.title}</span>
-        <button onClick={() => dispatch({ type: 'reset' })}>{running ? copy.reset : copy.restart}</button>
+        <button onClick={() => dispatch({ type: 'reset' })}>{copy.reset}</button>
       </div>
       <details><summary>{copy.disclosure}</summary>{copy.disclosureBody}</details>
       <p className="bn-demo-notice" role="status" aria-live="polite">{state.notice}</p>

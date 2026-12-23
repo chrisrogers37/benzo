@@ -261,6 +261,24 @@ describe('sleep admission and countdown reducer', () => {
     }
   })
 
+  it.each([
+    { type: 'operationFailed', uncertain: true },
+    { type: 'helperReadinessChanged', readiness: 'connectionUnavailable' },
+    { type: 'legacyUnknown' },
+  ])('retains unresolved $type evidence on restart without rearming a timer', action => {
+    const unresolved = reduce(arm(), action)
+    const closed = reduce(reduce(unresolved, { type: 'quit' }), { type: 'quitAnyway' })
+    expect(closed.running).toBe(false)
+    const reopened = reduce(closed, { type: 'restart' })
+    expect(reopened).toMatchObject({
+      running: true, open: true, view: 'main', phase: 'recoveryRequired', quitPending: false,
+      operation: unresolved.operation, helperReadiness: unresolved.helperReadiness, legacyUnknown: unresolved.legacyUnknown,
+      sleepTimer: null, settingsEvidence: unresolved.settingsEvidence,
+    })
+    expect(captured(reopened)).toEqual(captured(unresolved))
+    expect(canSleep(reopened)).toBe(false)
+  })
+
   it('keeps old-tool apply and restore working, requiring an explicit Off update for sleep', () => {
     let state = { ...initialDemoState(false), sleepCapability: false }
     state = reduce(reduce(state, { type: 'active' }), { type: 'applySucceeded' })
