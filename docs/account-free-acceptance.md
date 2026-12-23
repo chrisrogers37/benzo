@@ -10,6 +10,31 @@ is authorized while the owner is AFK.
 
 ## Recorded observations
 
+### December 23, 2026 · Night Shift on MacBook, partial
+
+The owner opened the private **0.5.0 build 3** candidate from
+`e938cdce79a165329e1ff472b658093f35925050`. The following observations come
+from the owner’s MacBook screenshots and feedback. The packaged DMG SHA-256 was
+`d60ea827c271974a7af216e93e86332cb3e90e80691dd02cc559c073080eaa30`.
+The copied executable was not independently hashed on that MacBook. This was
+the ad-hoc Swift Command Line Tools build. Full Xcode and XCTest remain open.
+
+| Surface | Observed result |
+| --- | --- |
+| Menu bar | The capsule with an exclamation mark was legible against the MacBook’s menu bar. |
+| Home and Last change | Home reported an unknown last change, explained the lock and offered Diagnostics. Last change and Recovery folder both reported 0755 for the account’s Benzo folder. The required mode is 0700. Power controls remained locked. |
+| History | Diagnostics displayed a December 23 sleep at 11:23 and wake at 11:33, a reported 9-minute interval, reason `EC.PowerButton/User` and battery from 96% to 96%. The displayed times are minute labels. Exact timestamps and the physical cause were not independently verified. |
+| Awake now | The snapshot showed three idle-sleep prevention processes and no system-sleep assertions. These describe current requests only. |
+
+**Open issue.** The directory check failed before reading recovery records.
+The marker summary was pending at the time of this report. Preserve the folder,
+all records and the current session. This observation establishes neither
+an active settings change nor verified restoration. No repair, permission
+change, power operation, physical sleep test or studio equipment test was
+part of this acceptance. No checklist item below is closed by this report.
+
+### November 15, 2026 · Account-free development artifact
+
 On November 15, 2026, the owner exercised source
 `09ce88f285dd73138763a7e5f35b5a0c80f1a392`, version **0.3.0 build 1**, on an
 Apple silicon Mac Mini (`Mac16,10`), macOS **26.1 (25B78)**. This was the

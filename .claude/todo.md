@@ -1,5 +1,25 @@
 # Benzo Open Work
 
+## MacBook recovery investigation after e938cdc
+
+- [x] Record the owner’s partial MacBook checks separately from fixture evidence.
+- [x] Compare tagged backup paths with current first-run behavior under isolated creation masks.
+- [x] Test that existing evidence, links and directory replacements cannot silently become fresh state.
+- [x] Document the read-only decision path while the MacBook marker summary is outstanding.
+
+### Evidence
+
+The owner verified the warning icon, unknown status, locked controls and a
+parsed sleep report on e938cdc. See [MacBook observations](../docs/account-free-acceptance.md).
+The old backup lookup produced an empty 0755 folder under mask 022 in an
+isolated reproduction. That result cannot identify the MacBook folder’s creator.
+The current code created 0700 on a missing leaf. The fallback harness passed
+181 test bodies under both 022 and 077, including link, replacement, pending
+marker and temporary write fixtures. These are Swift assertions without XCTest.
+No production change or replacement build. The metadata summary omits lock
+and temporary files. Even three negative fields require further inspection
+before proposing any permission change.
+
 ## MacBook follow-up on df93622
 
 - [x] Trace the directory refusal and login check without reading host state. Retain every storage guard and the recovery interlock.

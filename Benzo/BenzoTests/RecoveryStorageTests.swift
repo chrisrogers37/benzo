@@ -146,19 +146,48 @@ final class RecoveryStorageTests: XCTestCase {
             let directory = parent.appendingPathComponent("Benzo", isDirectory: true)
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
                                                    attributes: [.posixPermissions: 0o755])
-            let legacy = directory.appendingPathComponent("original-pmset.json")
-            let bytes = Data("legacy fixture".utf8)
-            for populated in [false, true] {
-                if populated { try bytes.write(to: legacy) }
+            // Include a pending marker and an interrupted write even without a journal.
+            let names: [String?] = [nil, "original-pmset.json", "execution-completion-pending.json", ".benzo-fixture.tmp"]
+            let bytes = Data("existing fixture".utf8)
+            for name in names {
+                let file = name.map { directory.appendingPathComponent($0) }
+                if let file { try bytes.write(to: file) }
                 XCTAssertThrowsError(try makeStore(directory).acquireLock()) { error in
                     XCTAssertEqual(error as? RecoveryFolderIssue, .permissions(0o755))
                 }
                 let attributes = try FileManager.default.attributesOfItem(atPath: directory.path)
                 XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o755)
                 XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path),
-                               populated ? ["original-pmset.json"] : [])
-                if populated { XCTAssertEqual(try Data(contentsOf: legacy), bytes) }
+                               name.map { [$0] } ?? [])
+                if let file {
+                    XCTAssertEqual(try Data(contentsOf: file), bytes)
+                    try FileManager.default.removeItem(at: file)
+                }
             }
+        }
+    }
+
+    func testLinkedOrReplacedDirectoryCannotBecomeFreshRecoveryStorage() throws {
+        try withScratch { parent in
+            let files = FileManager.default
+            let location = parent.appendingPathComponent("Benzo", isDirectory: true)
+            let original = parent.appendingPathComponent("original", isDirectory: true)
+            try files.createDirectory(at: original, withIntermediateDirectories: false,
+                                      attributes: [.posixPermissions: 0o700])
+            try files.createSymbolicLink(at: location, withDestinationURL: original)
+            XCTAssertThrowsError(try makeStore(location).acquireLock())
+            XCTAssertTrue(try files.contentsOfDirectory(atPath: original.path).isEmpty)
+            try files.removeItem(at: location)
+
+            let store = makeStore(location)
+            try store.acquireLock()
+            let moved = parent.appendingPathComponent("moved", isDirectory: true)
+            try files.moveItem(at: location, to: moved)
+            try files.moveItem(at: original, to: location)
+            XCTAssertThrowsError(try store.acquireLock())
+            XCTAssertThrowsError(try store.loadJournal())
+            XCTAssertTrue(try files.contentsOfDirectory(atPath: location.path).isEmpty)
+            XCTAssertEqual(try files.contentsOfDirectory(atPath: moved.path), ["recovery.lock"])
         }
     }
 
