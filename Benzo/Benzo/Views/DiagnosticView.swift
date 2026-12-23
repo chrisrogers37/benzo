@@ -3,6 +3,8 @@ import SwiftUI
 struct DiagnosticView: View {
     @ObservedObject var viewModel: BenzoViewModel
     let sleepAssertions: SleepAssertionsViewModel
+    @State private var settingsExpanded = false
+    @State private var profiles: ProfileReading?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -66,9 +68,19 @@ struct DiagnosticView: View {
                 devices.padding(.bottom, 14)
             } label: { row("Connected devices", "laptopcomputer") }
             PaperRule()
-            DisclosureGroup {
-                currentSettings.padding(.bottom, 14)
+            DisclosureGroup(isExpanded: $settingsExpanded) {
+                if let profiles {
+                    ProfileReadings(reading: profiles).padding(.bottom, 14)
+                } else {
+                    currentSettings.padding(.bottom, 14)
+                }
             } label: { row("Current settings", "slider.horizontal.3") }
+            .task(id: settingsExpanded) {
+                profiles = settingsExpanded && viewModel.needsRecovery ? viewModel.lockedStartupReading : nil
+                guard settingsExpanded else { return }
+                let reading = try? await viewModel.readProfiles()
+                if !Task.isCancelled { profiles = reading }
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
         .onAppear {
@@ -171,7 +183,7 @@ struct DiagnosticView: View {
             case .idle, .loading: loading
             case .failure: Text("Could not read settings.").foregroundColor(BenzoTheme.errorText)
             case .success(let settings):
-                Text(settings.isEmpty ? "No settings reported." : "Read-only snapshot from macOS.")
+                Text(settings.isEmpty ? "No settings reported." : "Read-only · current power source only.")
                     .font(BenzoTheme.small).foregroundColor(BenzoTheme.textMuted)
                 ForEach(settings) { setting in
                     ReportLine(setting.displayName, setting.displayValue)
@@ -218,7 +230,7 @@ struct RecoveryFolderNotice: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Settings status unknown", systemImage: "lock")
+            Label("Earlier changes unknown", systemImage: "lock")
                 .font(.title3.bold()).accessibilityAddTraits(.isHeader)
             Text(viewModel.controlState.message)
             Text("~/Library/Application Support/Benzo")

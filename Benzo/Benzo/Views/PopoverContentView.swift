@@ -21,6 +21,8 @@ struct PopoverContentView: View {
         case .power:
             if viewModel.folderIssue != nil { return "Recovery folder" }
             return viewModel.needsRecovery ? "Recovery required" : "Power settings"
+        case .suggestions: return "Suggestions"
+        case .preview: return "Review changes"
         case .lastChange: return "Last change"
         }
     }
@@ -102,6 +104,11 @@ struct PopoverContentView: View {
             case .power where viewModel.folderIssue != nil:
                 VStack(alignment: .leading, spacing: 14) {
                     RecoveryFolderNotice(viewModel: viewModel)
+                    if let reading = viewModel.lockedStartupReading {
+                        DisclosureGroup("Settings at launch") {
+                            ProfileReadings(reading: reading).padding(.top, 10)
+                        }
+                    }
                     diagnosticsButton(.primary)
                     Button("Check again") { Task { await viewModel.reconcile() } }
                         .buttonStyle(PaperButton(.link))
@@ -109,7 +116,7 @@ struct PopoverContentView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .padding(.vertical, 18)
-            case .power:
+            case .power, .suggestions, .preview:
                 PowerSettingsView(viewModel: viewModel) {
                     Button(viewModel.hasHelperAccess ? "Manage power access" : "Review power access") {
                         showAccess(from: .access)
@@ -137,14 +144,17 @@ struct PopoverContentView: View {
 
     private func back() {
         if viewModel.showHelperSetup {
-            let inlineAccess = viewModel.panel == .power
-                ? (!viewModel.hasHelperAccess || viewModel.needsSleepAccessUpdate || viewModel.needsRecovery)
-                : (!viewModel.hasHelperAccess && !viewModel.needsRecovery && viewModel.helperReadiness != .checking)
+            let inlineAccess = viewModel.panel == .preview ? !viewModel.hasHelperAccess :
+                (viewModel.panel == .power && (viewModel.needsSleepAccessUpdate || viewModel.needsRecovery || !viewModel.hasHelperAccess))
             returnTo = inlineAccess ? setupOrigin : .menu
             viewModel.showHelperSetup = false
         } else if viewModel.showDiagnostics {
             returnTo = .diagnostics
             viewModel.returnFromDiagnostics()
+        } else if viewModel.panel == .preview {
+            viewModel.panel = .suggestions
+        } else if viewModel.panel == .suggestions {
+            viewModel.panel = .power
         } else {
             returnTo = viewModel.panel == .lastChange ? .change : .power
             viewModel.panel = .home
@@ -201,13 +211,7 @@ struct PopoverContentView: View {
                     .padding(.bottom, 14)
                 diagnosticsButton(.primary)
                 powerButton(.link).padding(.top, 6)
-            } else if viewModel.needsRecovery || (viewModel.hasHelperAccess && viewModel.lastSleep == nil) {
-                if viewModel.controlState == .off {
-                    Text("Choose which power settings to change. Benzo saves the originals so you can restore them.")
-                        .lineSpacing(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.bottom, 14)
-                }
+            } else if viewModel.needsRecovery || viewModel.isActive {
                 powerButton(.primary)
                 diagnosticsButton(.link).padding(.top, 6)
             } else {
@@ -218,29 +222,7 @@ struct PopoverContentView: View {
                         .padding(.bottom, 14)
                 }
                 diagnosticsButton(.primary)
-                if viewModel.helperReadiness == .checking {
-                    Text(viewModel.helperReadiness.message)
-                        .font(BenzoTheme.small).foregroundColor(BenzoTheme.textMuted)
-                        .padding(.top, 14)
-                } else if !viewModel.hasHelperAccess {
-                    VStack(alignment: .leading, spacing: 7) {
-                        PaperRule().padding(.vertical, 7)
-                        Text("Changing power settings").font(BenzoTheme.heading)
-                            .accessibilityAddTraits(.isHeader)
-                        Text(accessMessage).lineSpacing(2)
-                        Button(action: { showAccess(from: .access) }) {
-                            HStack {
-                                Text("Review power access")
-                                Image(systemName: "chevron.right").font(BenzoTheme.small).accessibilityHidden(true)
-                            }
-                        }
-                        .buttonStyle(PaperButton(.link))
-                        .focused($focus, equals: .access)
-                        .accessibilityFocused($voiceFocus, equals: .access)
-                    }
-                    .padding(.top, 10)
-                }
-                powerButton(viewModel.hasHelperAccess ? .link : .secondary).padding(.top, 6)
+                powerButton(.secondary).padding(.top, 10)
             }
         }
         .padding(.bottom, 12)
@@ -259,25 +241,20 @@ struct PopoverContentView: View {
     }
 
     private func powerButton(_ style: PaperButton.Kind) -> some View {
-        Button { viewModel.panel = .power } label: {
+        Button {
+            viewModel.panel = .power
+            if viewModel.controlState == .off { Task { await viewModel.refreshProfiles() } }
+        } label: {
             if viewModel.folderIssue != nil {
                 Label("Review folder issue", systemImage: "exclamationmark.triangle")
             } else {
-                Label(viewModel.needsRecovery ? "Review recovery" : "Power settings",
+                Label(viewModel.needsRecovery ? "Review recovery" : viewModel.isActive ? "Power settings" : "View current settings",
                       systemImage: viewModel.needsRecovery ? "exclamationmark.triangle" : "slider.horizontal.3")
             }
         }
         .buttonStyle(PaperButton(style))
         .focused($focus, equals: .power)
         .accessibilityFocused($voiceFocus, equals: .power)
-    }
-
-    private var accessMessage: String {
-        switch viewModel.helperReadiness {
-        case .notInstalled, .requiresApproval, .needsOwnerAuthorization:
-            return "To apply or restore settings, set up power access with administrator approval."
-        default: return viewModel.helperReadiness.message
-        }
     }
 }
 

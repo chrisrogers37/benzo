@@ -1,5 +1,19 @@
 import Foundation
 
+// Drive older integration scenarios through the same preview and confirmation
+// as a normal user. The application has no single-step apply/restore toggle.
+extension BenzoViewModel {
+    func toggleMaster() async {
+        if isActive || sleepRequestInFlight {
+            await revertToDefaults()
+        } else if controlState == .off {
+            panel = .suggestions
+            panel = .preview
+            if let review = presentedReview { await confirmChanges(review) }
+        }
+    }
+}
+
 final class FakePreferences: PreferenceStoring {
     var values: [String: Any] = [:]
     var writes: [String] = []
@@ -133,6 +147,7 @@ final class IntegrationRecoveryTransport: RecoveryCommanding {
     }
     struct Write: Equatable { let cell: ManagedCell; let value: Int }
     var writes: [Write] = []
+    var batteryValues: [String: Int]?
     var captureCalls = 0
     var captureError: Error?
     var beforeCapture: (() async throws -> Void)?
@@ -143,13 +158,20 @@ final class IntegrationRecoveryTransport: RecoveryCommanding {
         captureCalls += 1
         try await beforeCapture?()
         if let captureError { throw captureError }
-        let raw = "AC Power:\n" + values.keys.sorted().map { " \($0) \(values[$0]!)" }.joined(separator: "\n")
+        func source(_ profile: PowerProfile, _ rows: [String: Int]) -> String {
+            profile.title + ":\n" + rows.keys.sorted().map { " \($0) \(rows[$0]!)" }.joined(separator: "\n")
+        }
+        var raw = source(.ac, values)
+        if let batteryValues { raw += "\n" + source(.battery, batteryValues) }
         return try ProfileSnapshot(parsing: raw)
     }
     func preflightWrite() async throws {}
     func write(cell: ManagedCell, value: Int, expectedValue: Int, operationID: UUID, bootID: String) async -> RecoveryWriteOutcome {
         writes.append(Write(cell: cell, value: value))
-        if case .completed(status: 0) = writeOutcome { values[cell.key.rawValue] = value }
+        if case .completed(status: 0) = writeOutcome {
+            if cell.profile == .battery { batteryValues?[cell.key.rawValue] = value }
+            else { values[cell.key.rawValue] = value }
+        }
         return writeOutcome
     }
 }
@@ -162,6 +184,15 @@ final class FakeDependencies {
     let store = IntegrationRecoveryStore()
     let transport = IntegrationRecoveryTransport()
     let preferences = FakePreferences()
+
+    // Existing apply, recovery and timer scenarios exercise the older four-option selection.
+    init(previousSelection: Bool = true) {
+        if previousSelection {
+            preferences.values[BenzoPreferenceKey.settingStates] = [
+                SleepSetting.hibernateMode.rawValue: true, SleepSetting.disableProximityWake.rawValue: true
+            ]
+        }
+    }
     let login = FakeLoginItem()
     let helperSetup = FakeHelperSetup()
     var permissionObservation: PermissionObservation = .noLegacyRule

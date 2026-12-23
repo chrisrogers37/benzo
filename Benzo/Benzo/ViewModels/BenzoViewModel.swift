@@ -60,8 +60,19 @@ final class BenzoViewModel: ObservableObject {
     @Published private(set) var supportsSleep = false
     @Published var errorMessage: String?
 
-    enum Panel { case home, power, lastChange }
-    @Published var panel: Panel = .home
+    enum Panel { case home, power, suggestions, preview, lastChange }
+    @Published private(set) var reviewChanged = false
+    @Published private(set) var lockedStartupReading: ProfileReading?
+    // Freeze the exact proposal while the user reads it, including a detour
+    // through access setup. A wake or other refresh must not replace it in place.
+    private(set) var presentedReview: PowerReview?
+    @Published var panel: Panel = .home {
+        didSet {
+            guard oldValue != panel else { return }
+            presentedReview = panel == .preview ? proposedReview : nil
+            if panel != .suggestions { reviewChanged = false }
+        }
+    }
     // Only the most recent sleep entry may return to Home. Discard the rest of
     // the report on Back and discard this entry when the popover closes.
     @Published private(set) var lastSleep: SleepSession?
@@ -99,7 +110,15 @@ final class BenzoViewModel: ObservableObject {
         dependencies.coordinator.onChange = { [weak self] in self?.publishControlState() }
         publishControlState()
         if startupPolicy == .automatic {
-            startupTask = Task { [weak self] in await self?.reconcile() }
+            startupTask = Task { [weak self] in
+                guard let self else { return }
+                await self.reconcile()
+                // The folder guard can stop admission before the first profile read.
+                // Keep this observation strictly separate from recovery and proposals.
+                if self.needsRecovery && self.profiles == nil {
+                    self.lockedStartupReading = try? await self.readProfiles()
+                }
+            }
         }
     }
 
@@ -279,21 +298,34 @@ final class BenzoViewModel: ObservableObject {
         return true
     }
 
-    func toggleMaster() async {
-        selectionAlreadyMatched = false
-        cancelScheduledSleep()
+    var profiles: ProfileReading? { dependencies.coordinator.observedProfiles }
+    func refreshProfiles() async { await dependencies.coordinator.refreshProfiles() }
+    var proposedReview: PowerReview? { dependencies.coordinator.review(settings: selectedSettings) }
+    func readProfiles() async throws -> ProfileReading { try await dependencies.coordinator.readProfiles() }
+
+    // The app can only apply a reviewed proposal. Restoring an active session
+    // is a separate action so a delayed click can never reverse its meaning.
+    func confirmChanges(_ reviewed: PowerReview) async {
+        guard panel == .preview, reviewed == presentedReview,
+              controlState == .off, !dependencies.coordinator.admitted,
+              !sleepRequestInFlight, !showHelperSetup, requireHelperAccess() else { return }
         errorMessage = nil
-        guard requireHelperAccess() else { return }
-        if sleepAdmissionInProgress || dependencies.coordinator.sleepRequestInFlight {
-            await dependencies.coordinator.waitUntilIdle()
-            guard requireHelperAccess() else { return }
+        guard reviewed == proposedReview else { return requestNewReview() }
+        guard !reviewed.changes.isEmpty else {
+            await reconcile()
+            selectionAlreadyMatched = controlState == .off && reviewed == proposedReview
+            return
         }
-        if isActive { await dependencies.coordinator.restore() }
-        else if controlState == .off {
-            await dependencies.coordinator.apply(settings: selectedSettings)
-            selectionAlreadyMatched = dependencies.coordinator.selectionAlreadyMatched
+        await dependencies.coordinator.apply(review: reviewed)
+        if panel == .preview && dependencies.coordinator.reviewChanged && controlState == .off {
+            requestNewReview()
         }
         await refreshHelperReadiness()
+    }
+
+    private func requestNewReview() {
+        panel = .suggestions
+        reviewChanged = true
     }
 
     func toggleSetting(_ setting: SleepSetting) {
@@ -307,6 +339,7 @@ final class BenzoViewModel: ObservableObject {
             return
         }
         selectionAlreadyMatched = false
+        reviewChanged = false
         settingStates[setting] = !(settingStates[setting] ?? false)
         dependencies.preferences.set(Dictionary(uniqueKeysWithValues: settingStates.map { ($0.key.rawValue, $0.value) }),
                                      forKey: BenzoPreferenceKey.settingStates)
@@ -440,7 +473,8 @@ final class BenzoViewModel: ObservableObject {
 
     private func publishControlState() {
         controlState = dependencies.coordinator.state
-        if isActive || (needsRecovery && (folderIssue == nil || dependencies.coordinator.hasSession)) {
+        if isActive || (needsRecovery && (folderIssue == nil || dependencies.coordinator.hasSession ||
+                                          panel == .suggestions || panel == .preview)) {
             panel = .power
         }
         conflicts = dependencies.coordinator.conflicts
@@ -451,6 +485,10 @@ final class BenzoViewModel: ObservableObject {
         capturedAt = dependencies.coordinator.capturedAt
         settingsSessionSummary = dependencies.coordinator.settingsSessionSummary
         sleepRequestInFlight = sleepAdmissionInProgress || dependencies.coordinator.sleepRequestInFlight
+        if panel == .preview, controlState == .off, !dependencies.coordinator.admitted,
+           presentedReview != proposedReview {
+            requestNewReview()
+        }
         if controlState == .applying { timerCanceled = false }
         if !sleepEligibility && !sleepAdmissionInProgress { cancelScheduledSleep() }
         onStateChange?(controlState)

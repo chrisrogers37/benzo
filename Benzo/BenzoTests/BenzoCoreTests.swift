@@ -119,6 +119,109 @@ final class BenzoCoreTests: XCTestCase {
         XCTAssertTrue(harness.login.calls.isEmpty)
     }
 
+    func testFirstReviewNeedsNoGrantAndAccessAloneNeverApplies() async throws {
+        let harness = FakeDependencies(previousSelection: false)
+        harness.transport.batteryValues = harness.transport.values
+        harness.transport.batteryValues?["powernap"] = 0
+        harness.transport.batteryValues?["womp"] = 0
+        harness.helperSetup.readiness = .notInstalled
+        let vm = harness.makeViewModel()
+        await vm.reconcile()
+        vm.preparePopover(diagnostics: false)
+        XCTAssertEqual(vm.panel, .home)
+        XCTAssertFalse(vm.showHelperSetup)
+        XCTAssertEqual(vm.profiles?.snapshot.profiles, [.ac, .battery])
+        let review = try XCTUnwrap(vm.proposedReview)
+        XCTAssertEqual(review.settings, [.disablePowerNap, .disableNetworkWake])
+        XCTAssertEqual(review.changes.map(\.cell.key), [.powernap, .womp])
+        XCTAssertTrue(review.changes.allSatisfy { $0.cell.profile == .ac })
+        vm.panel = .preview
+        await vm.confirmChanges(review)
+        XCTAssertTrue(harness.transport.writes.isEmpty)
+        harness.helperSetup.readiness = .ready
+        await vm.refreshHelperReadiness()
+        XCTAssertNil(harness.store.journal)
+        XCTAssertTrue(harness.transport.writes.isEmpty)
+        XCTAssertTrue(harness.preferences.writes.isEmpty)
+
+        harness.transport.batteryValues?["womp"] = 1
+        await vm.confirmChanges(review)
+        XCTAssertEqual(vm.controlState, .off)
+        XCTAssertTrue(vm.reviewChanged)
+        XCTAssertEqual(vm.panel, .suggestions)
+        XCTAssertEqual(vm.proposedReview?.changes.count, 3)
+        XCTAssertNil(harness.store.journal)
+        XCTAssertTrue(harness.transport.writes.isEmpty)
+    }
+
+    func testCanceledPreviewOrWakeDuringAccessSetupInvalidatesConfirmation() async throws {
+        let harness = FakeDependencies(previousSelection: false)
+        let vm = harness.makeViewModel()
+        await vm.reconcile()
+        vm.panel = .preview
+        let initial = try XCTUnwrap(vm.presentedReview)
+        vm.panel = .home
+        await vm.confirmChanges(initial)
+        XCTAssertTrue(harness.transport.writes.isEmpty)
+        vm.panel = .preview
+        vm.showHelperSetup = true
+        harness.transport.values["womp"] = 0
+        await vm.reconcile()
+        vm.showHelperSetup = false
+        XCTAssertEqual(vm.panel, .suggestions)
+        XCTAssertTrue(vm.reviewChanged)
+        XCTAssertNil(vm.presentedReview)
+        await vm.confirmChanges(initial)
+        XCTAssertTrue(harness.transport.writes.isEmpty)
+        XCTAssertNil(harness.store.journal)
+        vm.panel = .preview
+        let revised = try XCTUnwrap(vm.presentedReview)
+        XCTAssertEqual(revised.changes.count, 1)
+        await vm.confirmChanges(revised)
+        XCTAssertTrue(vm.isActive)
+        XCTAssertEqual(harness.transport.writes.map(\.cell.key), [.powernap])
+    }
+
+    func testRefreshingUnavailableProfilesDropsTheProposalUntilReadSucceeds() async {
+        let harness = FakeDependencies(previousSelection: false)
+        let vm = harness.makeViewModel()
+        await vm.reconcile()
+        let locks = harness.store.lockCalls
+        harness.transport.captureError = RecoveryEvidenceError.invalid("Incomplete observation")
+        await vm.refreshProfiles()
+        XCTAssertNil(vm.profiles)
+        XCTAssertNil(vm.proposedReview)
+        XCTAssertEqual(vm.controlState, .off)
+        harness.transport.captureError = nil
+        harness.transport.values["womp"] = nil
+        await vm.refreshProfiles()
+        XCTAssertNotNil(vm.profiles)
+        XCTAssertEqual(vm.proposedReview?.settings, [.disablePowerNap])
+        XCTAssertEqual(harness.store.lockCalls, locks)
+        XCTAssertTrue(harness.transport.writes.isEmpty)
+    }
+
+    func testReadOnlyProfilesWithLegacyFolderNeverUnlockOrTouchEvidence() async throws {
+        let harness = FakeDependencies()
+        harness.store.error = RecoveryFolderIssue.permissions(0o755)
+        harness.store.legacy = Data("preserved".utf8)
+        let vm = harness.makeViewModel(startupPolicy: .automatic)
+        await vm.startupTask?.value
+        XCTAssertEqual(harness.transport.captureCalls, 1)
+        XCTAssertNotNil(vm.lockedStartupReading)
+        XCTAssertNil(vm.profiles)
+        let locks = harness.store.lockCalls
+        let reading = try await vm.readProfiles()
+        XCTAssertEqual(reading.snapshot.value(for: ManagedCell(profile: .ac, key: .hibernatemode)), 3)
+        XCTAssertNil(vm.proposedReview)
+        XCTAssertTrue(vm.needsRecovery)
+        XCTAssertFalse(vm.canToggleMaster)
+        XCTAssertEqual(harness.store.lockCalls, locks)
+        XCTAssertEqual(harness.store.legacy, Data("preserved".utf8))
+        XCTAssertTrue(harness.transport.writes.isEmpty)
+        XCTAssertEqual(harness.store.journalCommits, 0)
+    }
+
     func testFolderIssueIsUnknownHistoryAndNeverEnablesControlsOrChangesLogin() async {
         let harness = FakeDependencies()
         harness.login.isEnabled = true

@@ -1,5 +1,29 @@
 # Benzo Open Work
 
+## Guided power review · local native candidate
+
+- [x] Use managed values from the existing profile reader and keep Diagnostics independent of storage.
+- [x] Put observation, optional suggestions and confirmation in separate views. No changes on navigation.
+- [x] Compare the reviewed scope with fresh selected values before writing and preserve recovery checks.
+- [x] Exercise distinct sources, changed or missing settings and restoration using injected fixtures. Review native renders.
+
+### Review
+
+A clean selection starts with Power Nap and network wake as suggestions.
+An older saved selection stays editable. Current readings come only from macOS.
+The review freezes both changed and matching values on each reported source.
+A canceled or stale preview cannot authorize a write. A no-op leaves the last
+real change intact. Storage failures keep recovery and proposals locked, with
+a separate read-only startup snapshot and Diagnostics still available.
+
+Swift 6.2 on the Command Line Tools linked arm64 macOS 13 debug and optimized
+app and command targets. The fallback runner passed 215 test bodies and
+24 smoke assertions. The offscreen renderer captured 25 synthetic views,
+including clicks through both Keep and Apply with fake values. Full Xcode,
+XCTest, keyboard and VoiceOver, and hardware acceptance remain open.
+No installer, installed app, site, power control or existing recovery file
+changed. Legacy migration remains outside this local candidate.
+
 ## Current settings and legacy review
 
 - [x] Record the MacBook marker result and trace what the older backup proves.

@@ -6,29 +6,28 @@ struct PowerSettingsView<Access: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if viewModel.needsRecovery {
-                RecoveryView(viewModel: viewModel)
-            } else {
-                MasterToggleView(viewModel: viewModel)
-            }
-            if !viewModel.hasHelperAccess {
-                Text(accessExplanation)
-                    .foregroundColor(BenzoTheme.textMuted)
-                access
-            } else if viewModel.needsSleepAccessUpdate || viewModel.needsRecovery {
-                if viewModel.needsSleepAccessUpdate && viewModel.controlState == .off {
-                    Text("Update power access before applying settings to enable Sleep now and its timer.")
+            if viewModel.controlState == .off {
+                switch viewModel.panel {
+                case .suggestions: choices
+                case .preview: preview
+                default: current
                 }
-                access
+            } else {
+                if viewModel.needsRecovery {
+                    RecoveryView(viewModel: viewModel)
+                } else {
+                    PowerStatusView(viewModel: viewModel)
+                }
+                if !viewModel.hasHelperAccess {
+                    Text(accessExplanation).foregroundColor(BenzoTheme.textMuted)
+                }
+                if !viewModel.hasHelperAccess || viewModel.needsSleepAccessUpdate || viewModel.needsRecovery {
+                    access
+                }
             }
             if viewModel.isActive {
                 // Keep the controls above long, multi-profile reports, even before scheduling.
                 SleepNowButton(viewModel: viewModel)
-                PaperRule()
-                appliedChanges
-            } else if viewModel.controlState == .off {
-                PaperRule()
-                choices
             }
             if viewModel.canRestore || viewModel.isActive {
                 Button { Task { await viewModel.revertToDefaults() } } label: {
@@ -39,7 +38,10 @@ struct PowerSettingsView<Access: View>: View {
                 .disabled(!viewModel.canRestore)
                 .frame(maxWidth: .infinity)
             }
-            if !viewModel.isActive, let message = viewModel.sleepMessage {
+            if viewModel.isActive {
+                PaperRule()
+                appliedChanges
+            } else if let message = viewModel.sleepMessage {
                 Text(message).foregroundColor(BenzoTheme.textMuted)
             }
         }
@@ -55,22 +57,103 @@ struct PowerSettingsView<Access: View>: View {
         }
     }
 
+    private var current: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                NightShiftSymbol(name: "laptopcomputer")
+                Text("Current settings").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button { Task { await viewModel.refreshProfiles() } } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(PaperButton(.icon))
+                .accessibilityLabel("Refresh settings")
+                .disabled(viewModel.isSelectionEditBlocked)
+            }
+            if let reading = viewModel.profiles {
+                ProfileReadings(reading: reading)
+                PaperRule()
+                Text("Explore ways to reduce wakeups. You’ll see exactly what would change before you decide.")
+                    .lineSpacing(2)
+                Button("Explore suggestions") { viewModel.panel = .suggestions }
+                    .buttonStyle(PaperButton())
+                    .disabled(viewModel.isSelectionEditBlocked)
+            } else {
+                Text("Settings unavailable. Refresh to read this Mac again.")
+            }
+        }
+    }
+
     private var choices: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(SleepSetting.allCases) { setting in
+            if viewModel.reviewChanged {
+                Text("Your settings changed. Nothing was applied. Check your choices and preview again.")
+                    .fontWeight(.medium).padding(.bottom, 12)
+            }
+            Text("Fewer wakeups").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            Text("Power Nap and network wake can interrupt sleep. Choose what to include in your preview.")
+                .lineSpacing(2).padding(.vertical, 8)
+            let options = SleepSetting.allCases
+            ForEach(options.filter(\.defaultEnabled) + options.filter { !$0.defaultEnabled }) { setting in
                 SettingRowView(setting: setting,
                                isEnabled: viewModel.isSelected(setting),
                                isEditBlocked: viewModel.isSelectionEditBlocked,
                                unavailableReason: viewModel.unavailableSettings[setting],
                                onToggle: { viewModel.toggleSetting(setting) })
             }
-            Text("Benzo saves the originals before applying changes. Changes affect everyone on this Mac.")
-                .font(BenzoTheme.small).foregroundColor(BenzoTheme.textMuted)
-                .padding(.vertical, 14)
-            Button("Apply selected settings") { Task { await viewModel.toggleMaster() } }
+            Button("Preview changes") { viewModel.panel = .preview }
                 .buttonStyle(PaperButton())
-                .disabled(!viewModel.canToggleMaster)
+                .disabled(viewModel.proposedReview == nil || viewModel.isSelectionEditBlocked)
+                .padding(.top, 14)
         }
+    }
+
+    @ViewBuilder private var preview: some View {
+        if let review = viewModel.presentedReview {
+            let count = review.changes.count
+            Text(count == 0 ? "Already matches" : count == 1 ? "1 change" : "\(count) changes")
+                .font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            if count == 0 {
+                Text("Your Mac already matches these choices. Nothing needs to change.")
+            }
+            ForEach(PowerProfile.allCases, id: \.self) { profile in
+                let rows = review.rows.filter { $0.cell.profile == profile }
+                if !rows.isEmpty {
+                    PaperRule()
+                    Text(profile.title).font(BenzoTheme.heading).accessibilityAddTraits(.isHeader)
+                    ForEach(rows) { row in
+                        let mode = row.cell.key == .hibernatemode
+                        let before = row.cell.formatted(row.current, raw: mode)
+                        let after = row.cell.formatted(row.target, raw: mode)
+                        let same = row.current == row.target
+                        ReportLine(row.cell.displayName, same ? "\(before) · unchanged" : "\(before) → \(after)")
+                            .accessibilityLabel(same ? "\(row.cell.displayName), \(before), unchanged" :
+                                                    "\(row.cell.displayName), from \(before) to \(after)")
+                    }
+                }
+            }
+            if count > 0 {
+                PaperRule()
+                Text("Changes affect everyone on this Mac. Benzo rechecks the values and saves the originals for restore.")
+                    .lineSpacing(2)
+                if viewModel.hasHelperAccess {
+                    Button(count == 1 ? "Apply 1 change" : "Apply \(count) changes") {
+                        Task { await viewModel.confirmChanges(review) }
+                    }
+                    .buttonStyle(PaperButton())
+                    .disabled(!viewModel.canToggleMaster)
+                } else {
+                    Text("Power access needs separate approval. You’ll return here to decide whether to apply.")
+                        .font(BenzoTheme.small).foregroundColor(BenzoTheme.textMuted)
+                    access
+                }
+            }
+        } else {
+            Text("These choices are no longer available. Go back to review your settings.")
+        }
+        Button("Keep my settings") { viewModel.panel = .home }
+            .buttonStyle(PaperButton(.secondary))
+            .disabled(viewModel.isSelectionEditBlocked)
     }
 
     private var appliedChanges: some View {
@@ -107,7 +190,7 @@ struct PowerSettingsView<Access: View>: View {
     }
 }
 
-struct MasterToggleView: View {
+private struct PowerStatusView: View {
     @ObservedObject var viewModel: BenzoViewModel
 
     private var subtitle: String {
@@ -116,10 +199,6 @@ struct MasterToggleView: View {
             if profiles.count == 1, let profile = profiles.first { return "Verified on \(profile.name)" }
             return "Selected settings verified"
         }
-        if viewModel.controlState == .off {
-            if viewModel.selectionAlreadyMatched { return "Your choices already matched. Nothing changed." }
-            return viewModel.activeCount == 0 ? "Select a supported change below" : "Choose settings to apply"
-        }
         return viewModel.controlState.message
     }
 
@@ -127,7 +206,7 @@ struct MasterToggleView: View {
         HStack(spacing: 10) {
             NightShiftSymbol(name: viewModel.isActive ? "checkmark" : "slider.horizontal.3")
             VStack(alignment: .leading, spacing: 4) {
-                Text(viewModel.isActive ? "Settings applied" : viewModel.controlState == .off ? "Settings off" : viewModel.controlState.title)
+                Text(viewModel.isActive ? "Settings applied" : viewModel.controlState.title)
                     .font(.title3.bold()).accessibilityAddTraits(.isHeader)
                 Text(subtitle)
                     .font(BenzoTheme.small).foregroundColor(BenzoTheme.textMuted)
@@ -135,20 +214,68 @@ struct MasterToggleView: View {
             Spacer(minLength: 8)
             if viewModel.controlState.isBusy {
                 ProgressView().controlSize(.small).accessibilityHidden(true)
-            } else {
-                Toggle(viewModel.isActive ? "Restore captured settings" : "Apply selected settings",
-                       isOn: Binding(get: { viewModel.isActive }, set: { _ in
-                           Task { await viewModel.toggleMaster() }
-                       }))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                    .accessibilityLabel("Power settings")
-                    .accessibilityHint(viewModel.isActive ? "Restore the saved original values." : "Apply the selected settings.")
-                    .tint(BenzoTheme.accentControl)
-                    .disabled(!viewModel.canToggleMaster)
             }
         }
         .padding(.vertical, 2)
+    }
+}
+
+/// A profile snapshot is independent of saved suggestions and session ownership.
+struct ProfileReadings: View {
+    let reading: ProfileReading
+
+    var body: some View {
+        let profiles = reading.snapshot.profiles
+        VStack(alignment: .leading, spacing: 11) {
+            Text("Read-only · \(reading.date.formatted(date: .abbreviated, time: .shortened))")
+                .font(BenzoTheme.small).foregroundColor(BenzoTheme.textMuted)
+            Text(profiles.map(\.title).joined(separator: " and "))
+                .font(BenzoTheme.heading).accessibilityAddTraits(.isHeader)
+            ForEach(ManagedKey.allCases, id: \.self) { key in
+                let rows = profiles.map { setting($0, key) }
+                if let first = rows.first {
+                    if rows.allSatisfy({ $0.actualValue == first.actualValue }) {
+                        ReportLine(first.displayName, first.displayValue)
+                    } else {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(first.displayName).fontWeight(.medium).accessibilityAddTraits(.isHeader)
+                            ForEach(profiles, id: \.self) { profile in
+                                ReportLine(profile.title, setting(profile, key).displayValue)
+                                    .accessibilityLabel("\(first.displayName), \(profile.title), \(setting(profile, key).displayValue)")
+                                    .padding(.leading, 14)
+                            }
+                        }
+                    }
+                }
+            }
+            DisclosureGroup("What these settings do") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Hibernation controls how your Mac saves memory during sleep. Standby and automatic power-off can move it into deeper sleep later.")
+                    Text("Power Nap allows background updates. TCP keep-alive maintains network connections, which can help Find My.")
+                    Text("Proximity wake lets nearby devices wake your Mac. Network wake helps other devices reach shared services.")
+                }
+                .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+            }
+            DisclosureGroup("Technical details") {
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach(profiles, id: \.self) { profile in
+                        Text(profile.title).font(BenzoTheme.heading).padding(.top, 6)
+                        ForEach(ManagedKey.allCases, id: \.self) { key in
+                            let row = setting(profile, key)
+                            Text(row.actualValue == nil ? "\(row.key) · Not reported" : row.rawDetail)
+                        }
+                    }
+                }
+                .font(BenzoTheme.mono).foregroundColor(BenzoTheme.textMuted)
+                .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+            }
+        }
+        .font(BenzoTheme.small)
+    }
+
+    private func setting(_ profile: PowerProfile, _ key: ManagedKey) -> ObservedSetting {
+        let value = reading.snapshot.value(for: ManagedCell(profile: profile, key: key))
+        return ObservedSetting(key: key.rawValue, actualValue: value.map(String.init))
     }
 }
 
