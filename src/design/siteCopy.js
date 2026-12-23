@@ -36,7 +36,7 @@ export const siteCopy = {
     openSource: 'Open source',
     platform: 'Made for macOS 13+',
     headline,
-    lead: 'Turn off Power Nap or network wake from your menu\u00a0bar. Restore your usual settings anytime.',
+    lead: 'Turn off Power Nap or network wake from your menu\u00a0bar. Restore your usual settings.',
     imageAlt: 'A sleeping Mac curled up under a checked quilt',
     secondary: 'Try the demo',
   },
