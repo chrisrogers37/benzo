@@ -84,16 +84,16 @@ Benzo/Benzo/                     — Swift macOS menubar app
 │   ├── BenzoViewModel.swift     — frozen selection, control/recovery state and diagnostics
 │   └── SleepAssertionsViewModel.swift — visible-only, memory-only sleep activity refresh
 ├── Views/
-│   ├── PopoverContentView.swift — main layout with access to Diagnostics and power setup
-│   ├── MasterToggleView.swift   — truthful control/recovery state and gated toggle
+│   ├── PopoverContentView.swift — home report, panel navigation and power setup entry points
+│   ├── MasterToggleView.swift   — power controls, Restore settings and recovery choices
 │   ├── SleepNowButton.swift     — split sleep action, timer presets and cancelable countdown
 │   ├── SettingRowView.swift     — individual setting checkbox row
-│   ├── FooterView.swift         — launch at login, version, Restore Settings, quit
+│   ├── FooterView.swift         — Benzo menu and update results
 │   ├── SetupView.swift          — explicit power access setup, repair, removal and readiness
 │   ├── DiagnosticView.swift     — reported sleep sessions, wake reasons, USB and current settings
 │   └── SleepAssertionsPanel.swift — live sleep observations and assertion details
 └── Theme/
-    └── BenzoTheme.swift         — colors (accent: #d4749c)
+    └── BenzoTheme.swift         — Night Shift colors, typography, dimensions and button styles
 
 src/BenzoHybrid.jsx              — unbundled historical page; legacy layout/copy only
 src/components/BenzoMockup.jsx   — unbundled historical mockup and tests
@@ -115,7 +115,7 @@ Casks/benzo.rb                   — Homebrew cask formula
 - **Mockup sync**: Any UI or behavioral change to the native app must also be reflected in `src/landing/NativeAppDemo.jsx`, `src/demo/useBenzoDemo.js` and `src/design/appPresentation.js`. `BenzoLanding` owns the single state. Preserve historical `BenzoHybrid`/`BenzoMockup` sources, reducer and tests.
 - **Draft fidelity**: Marketing redesigns must preserve the native UI and interactive controls in `src/landing/NativeAppDemo.jsx`; keep demo navigation/disclosures outside the app panel. Verify against current Swift source, and reserve pixel-parity claims for comparison with an approved native screenshot.
 - **Core web design**: Import redesigned page/demo presentation from `src/design/`. Keep one `useBenzoDemo` state in `BenzoLanding` for panel and page theme; never mirror the master switch in a second state. Marketing copy and native UI copy have separate owners inside the module. See `src/design/README.md`.
-- **Recovery scope**: Manual apply captures immutable originals per reported profile and freezes selections. A setting is unavailable if any required key is absent from a reported profile. Off, Restore Settings and quit attempt to restore the exact captured pre-Benzo values. The [sleep and timer follow-up](docs/sleep-timer.md) requires verified active settings and a sleep-capable grant for Sleep Now and the app-lifetime countdown. Countdown scheduling stays in memory. Dispatched requests have separate durable intent and execution evidence. No timer rearm, hidden activation or blocker termination is permitted. Configuration readback, request completion and physical outcomes each require their own evidence. Conflicts offer Keep Current, Restore Recorded Original Anyway or Defer. Same-boot execution uncertainty blocks further writes even if reads match. A verified later boot can allow reconciliation of evidence without making new power-setting writes or sleep requests. Legacy recovery and rule retirement require administrator-assisted steps outside the app. Flat backups cannot establish profile identity.
+- **Recovery scope**: Manual apply captures immutable originals per reported profile and freezes selections. A setting is unavailable if any required key is absent from a reported profile. Off, Restore Settings and quit attempt to restore the exact captured pre-Benzo values. The [sleep and timer follow-up](docs/sleep-timer.md) requires verified active settings and a sleep-capable grant for Sleep Now and the app-lifetime countdown. Countdown scheduling stays in memory. Dispatched requests have separate durable intent and execution evidence. No timer rearm, hidden activation or blocker termination is permitted. Configuration readback, request completion and physical outcomes each require their own evidence. Conflicts offer Keep current value, Restore original… with confirmation, or Decide later. Same-boot execution uncertainty blocks further writes even if reads match. A verified later boot can allow reconciliation of evidence without making new power-setting writes or sleep requests. Legacy recovery and rule retirement require administrator-assisted steps outside the app. Flat backups cannot establish profile identity.
 - **Power authorization**: The current account-free command architecture supersedes the old daemon amendment `08_helper-authorization.md`. `Contents/MacOS/BenzoCommand` is embedded in the app. Explicit Set Up Power Access installs it at `/Library/PrivilegedHelperTools/com.chrisrogers37.benzo-command` and creates only its exact digest-bound rule at `/private/etc/sudoers.d/benzo-command`. One administrator prompt names the initiating Mac account; the account is bound by UID plus GeneratedUID. Programs in that account can invoke the same finite commands. No daemon, XPC connection, custom signed role, Developer ID, paid Apple account or background-service approval is required. The tool accepts no client-supplied paths, shell, argv or environment. Root-owned authority/revisions/fences in `/private/var/db/com.benzo.command` supplement the GUI recovery journal; lost replies never permit replay. Normal On, Off, quit, startup and readiness checks never request elevation. App updates accept a compatible installed protocol without replacing the tool or comparing it to the new bundled hash. Repair/update is explicit, requires resolved settings and requests administrator approval. Preserve old daemon/flat-backup evidence; never silently migrate ownership or erase records.
 - **Removal**: Explicit Remove Power Access requires resolved Off and no unresolved execution. It revokes the exact recognized command rule and removes the installed binary, retaining account ownership and recovery records. Failure retains evidence for explicit follow-up.
 - **Updates**: Check for Updates performs one bounded, ephemeral GitHub metadata
@@ -157,8 +157,7 @@ npm run build        # Production build
 ## Code Style & Conventions
 
 - SwiftUI for all views, `@ObservedObject`/`@Published` for state
-- Pink accent `#d4749c` throughout — see `BenzoTheme.swift`
-- Draft fonts: system sans for reading; system mono for technical values. Typography and styling live in `src/design/`, without a CSS framework.
+- Use `BenzoTheme.swift` for the native light and dark appearances. The website uses the Night Shift palette and system fonts in `src/design/`. Keep the historical color exports for older fixtures.
 - The public `/` route uses the approved design and system fonts; `/draft` redirects to it. Historical page files remain unbundled, and their old copy is not approved product guidance. Site publication does not complete broader P8/native acceptance.
 - New `.swift` files must be registered in `project.pbxproj` in 4 places:
   1. `PBXBuildFile` section

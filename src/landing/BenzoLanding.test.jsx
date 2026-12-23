@@ -105,12 +105,29 @@ describe('shared page and app state', () => {
     expect(document.querySelector('meta[name="robots"]')).toBeNull()
   })
 
+  it('routes installation and recovery to the relevant sections of the guide', () => {
+    render(<App />)
+    const guide = 'https://github.com/chrisrogers37/benzo/blob/main/README.md'
+    const destination = name => screen.getByRole('link', { name }).getAttribute('href')
+    expect(destination('Read the installation guide')).toBe(`${guide}#install`)
+    fireEvent.click(screen.getByText('Why does Benzo need administrator access?'))
+    expect(destination('Read the setup documentation')).toBe(`${guide}#install`)
+    fireEvent.click(screen.getByText('Does quitting restore my settings?'))
+    expect(destination('Read the recovery and removal guide')).toBe(`${guide}#recovery-and-removal`)
+    expect(destination('Help & feedback')).toBe('https://github.com/chrisrogers37/benzo/issues')
+  })
+
   it('distinguishes simulated controls from native setup and unavailable sleep features', () => {
     render(<App />)
     expect(screen.getByText(/v0.4.0 on GitHub/)).toBeTruthy()
     expect(screen.getByText(/Setup asks for administrator approval once for the account/)).toBeTruthy()
     expect(screen.getByText(/Apple hasn’t notarized this build/)).toBeTruthy()
-    expect(screen.getByText(/The demo previews v0.5.0. The v0.4.0 download has Sleep Now disabled/)).toBeTruthy()
+    const install = within(screen.getByRole('region', { name: 'Install Benzo' }))
+    expect(install.getByRole('heading', { name: 'Get v0.4.0 from GitHub.' })).toBeTruthy()
+    expect(install.getByText(/Open Benzo Development.*Diagnostics/)).toBeTruthy()
+    expect(install.getByText(/Manage Power Access.*Expand Options/)).toBeTruthy()
+    expect(install.getByText('v0.5.0 preview · Sample data')).toBeTruthy()
+    expect(screen.getByText(/The demo previews v0\.5\.0.*v0\.4\.0 download has Sleep Now disabled.*timer.*sleep recap.*Awake now/)).toBeTruthy()
     fireEvent.click(demo().getByText('About this demo'))
     expect(demo().getByText(/controls demonstrate Benzo’s apply-and-restore workflow/)).toBeTruthy()
     expect(demo().getByText(siteCopy.demo.title)).toBeTruthy()

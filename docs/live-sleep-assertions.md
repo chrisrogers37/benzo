@@ -1,8 +1,11 @@
 # Live sleep observations
 
-Diagnostics includes a read-only **Keeping Your Mac Awake** section. It reads
-`/usr/bin/pmset -g assertions` without elevation, with a three-second total budget
-and a 256 KiB combined output limit. It has no connection to power authorization,
+In the 0.5.0 preview, **Awake now** summarizes current activity in Diagnostics.
+Expand **Activity details** to review the individual processes. These readings
+describe current requests and cannot explain a past wake on their own.
+
+Benzo runs `/usr/bin/pmset -g assertions` without elevation, with a three-second
+total budget and a 256 KiB combined output limit. The read is independent of power authorization,
 Sleep Now or timer admission, settings changes, process termination, telemetry,
 or persistent process history.
 

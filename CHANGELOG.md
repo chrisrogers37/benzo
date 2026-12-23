@@ -5,11 +5,15 @@ All notable changes to Benzo are documented here.
 ## [Unreleased]
 
 ### Added
-- **Sleep Now and timer (0.5.0 development)** — request sleep after applying settings, immediately or after 5, 15, 30 or 60 minutes. Cancel a countdown by clicking it; Off, quit, recovery and system sleep/wake cancel it. No timer survives app restart.
+- **Sleep Now and timer (0.5.0 development)** — request sleep after applying settings, immediately or after 5, 15, 30 or 60 minutes. Choose **Cancel timer** to stop a countdown. Off, quit, recovery and system sleep/wake also cancel it. No timer survives app restart.
 - Explicit power-access update for the additional account-level sleep command. Existing 0.4.0 power access continues to support apply and restore.
 - Durable sleep-request evidence and no-replay recovery, separate from captured settings. A reported request result does not establish physical sleep.
 - **Live sleep activity** — Diagnostics shows reported idle-sleep, system-sleep and other assertions while the panel is visible. Observations are discarded on close and do not affect Sleep Now or its timer.
 - **Sleep and settings recap** — Last Sleep shows the most recent reported interval and the latest wake when it needs separate context. Last Change shows the latest recorded settings session and any sleep-request outcome saved for it.
+
+### Changed
+- **Night Shift (0.5.0 development)** — Open Diagnostics from the welcome screen without setting up power access. Back shows the latest reported sleep until the panel closes. Active settings and recovery open directly. Power settings and the menu keep setup, updates and login controls within reach.
+- **Website preview** — Explore the new interface with fictional examples of first launch, an unpaired wake, a sleep timer and recovery. The download remains v0.4.0.
 
 ### Fixed
 - **Diagnostics layout and USB reporting** — Panels align for easier reading. Diagnostics detects the supported USB report format, distinguishes a valid empty report from missing or unsupported data, and shows power allocation as reported by macOS.

@@ -8,7 +8,8 @@ export const siteCopy = {
     releases: `${repository}/releases`,
     help: `${repository}/issues`,
     contact: 'mailto:contact@benzo.work',
-    setup: `${repository}#readme`,
+    setup: `${repository}/blob/main/README.md#install`,
+    recovery: `${repository}/blob/main/README.md#recovery-and-removal`,
     appleSleep: 'https://support.apple.com/guide/mac-help/if-your-mac-sleeps-or-wakes-unexpectedly-mchlp2995/mac',
     privacy: `${repository}/blob/main/PRIVACY.md`,
   },
@@ -37,7 +38,7 @@ export const siteCopy = {
   examples: {
     title: 'Try a different moment.',
     introduction: 'These examples use fictional Mac data. Nothing on your computer changes.',
-    availability: 'The demo previews v0.5.0. The v0.4.0 download has Sleep Now disabled and doesn’t include the timer or the new sleep recap.',
+    availability: 'The demo previews v0.5.0. The v0.4.0 download has Sleep Now disabled and doesn’t include the timer, sleep recap or Awake now.',
     moments: [
       { label: 'First launch', type: 'firstLaunch' },
       { label: 'Unpaired wake', type: 'unpairedWake' },
@@ -48,11 +49,11 @@ export const siteCopy = {
   gettingStarted: {
     title: 'Install Benzo',
     steps: [
-      { title: 'Get the app from GitHub.', body: 'Review the release notes, open the DMG and drag Benzo Development into Applications. Apple hasn’t notarized this build.' },
-      { title: 'Find the pill in your menu bar.', body: 'Open Benzo from Applications, then click the pill at the top of your screen. Open Diagnostics to see what macOS recorded. You can do this without administrator approval.' },
-      { title: 'Choose what to change.', body: 'To change sleep settings, choose Manage Power Access and complete setup. Select your settings and turn Benzo on. Benzo saves the original values first.' },
+      { title: 'Get v0.4.0 from GitHub.', body: 'Review the release notes, open the DMG and drag Benzo Development into Applications. Apple hasn’t notarized this build.' },
+      { title: 'Find the pill in your menu bar.', body: 'Open Benzo Development, click the pill and choose Diagnostics. You can review sleep and wake events without administrator approval.' },
+      { title: 'Choose what to change.', body: 'Choose Manage Power Access and complete setup. Expand Options, select your settings and turn Benzo on. Benzo saves the original values first.' },
     ],
-    guide: 'Installation and recovery guide',
+    guide: 'Read the installation guide',
     imageAlt: 'On first launch, Benzo offers diagnostics before power access setup.',
     caption: 'v0.5.0 preview · Sample data',
   },
@@ -65,7 +66,7 @@ export const siteCopy = {
       { question: 'Will it work with my Mac and dock?', answer: 'The app requires macOS Ventura 13 or later. Sleep behavior depends on your Mac, macOS version, dock, and other equipment. Benzo can’t promise zero battery drain, USB ports with no power, or compatibility with every studio setup.' },
       { question: 'Why does Benzo need administrator access?', answer: 'Setup installs a limited power command and permission rule for the Mac account completing setup. Programs in that account can use the same limited commands. Applying, restoring and quitting then use that access without repeated approval. You can remove it from Manage Power Access after restoring settings.', link: 'Read the setup documentation', destination: 'setup' },
       { question: 'Will macOS let me open it?', answer: 'Apple hasn’t notarized Benzo Development. If you trust the download, use System Settings → Privacy & Security → Open Anyway to approve that copy. You don’t need an Apple Developer account.', link: 'View release instructions', destination: 'releases' },
-      { question: 'Does quitting restore my settings?', answer: 'Benzo tries to restore your saved settings when you quit, but this can fail. Deleting the app doesn’t undo changes either. Read the recovery and removal guidance before uninstalling, and keep the settings backup if something goes wrong.', link: 'Get help on GitHub', destination: 'help' },
+      { question: 'Does quitting restore my settings?', answer: 'Benzo tries to restore your saved settings when you quit, but this can fail. Deleting the app doesn’t undo changes either. Read the recovery and removal guidance before uninstalling, and keep the settings backup if something goes wrong.', link: 'Read the recovery and removal guide', destination: 'recovery' },
       { question: 'Can I leave my audio interface connected?', answer: 'Check the instructions for your interface and driver. Some manufacturers recommend disconnecting before sleep or shutting down after a session. Finish recordings and exports first. Benzo can’t guarantee that your devices will reconnect correctly.' },
       { question: 'What data does Benzo collect?', answer: 'This demo uses made-up readings and cannot read your Mac. Benzo keeps preferences and saved settings locally, with no analytics or diagnostics uploads. Check for Updates contacts GitHub only when you request it. Vercel receives website requests, and external links use other services.', link: 'Read the privacy notes', destination: 'privacy' },
     ],
