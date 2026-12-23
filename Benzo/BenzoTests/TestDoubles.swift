@@ -17,6 +17,7 @@ extension BenzoViewModel {
 final class FakePreferences: PreferenceStoring {
     var values: [String: Any] = [:]
     var writes: [String] = []
+    func object(forKey key: String) -> Any? { values[key] }
     func bool(forKey key: String) -> Bool { values[key] as? Bool ?? false }
     func dictionary(forKey key: String) -> [String: Any]? { values[key] as? [String: Any] }
     func set(_ value: Any?, forKey key: String) { writes.append(key); values[key] = value }
@@ -222,6 +223,10 @@ final class FakeDependencies {
             loginItem: login,
             helperSetup: helperSetup,
             observePermission: { self.permissionObservations += 1; return self.permissionObservation },
+            readEarlierSettings: {
+                guard let data = self.store.legacy else { throw RecoveryEvidenceError.invalid("No earlier settings") }
+                return data
+            },
             fetchSleepData: { self.diagnosticCalls += 1; return self.sleepResult },
             fetchUSBDevices: { self.diagnosticCalls += 1; return self.usbResult },
             readObservedSettings: { self.diagnosticCalls += 1; return self.settingsResult },

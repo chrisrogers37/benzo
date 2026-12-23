@@ -1,5 +1,21 @@
 # Benzo Open Work
 
+## Read-only earlier settings review
+
+- [x] Compare a lone, stable legacy backup on an older 0755 installation in the native popover.
+- [x] Preserve incomplete evidence, old access and all current power values. Keep admission locked.
+- [x] Exercise file and profile fixtures. Keep final DMG verification evidence with the private build.
+
+### Review
+
+The six saved values match the MacBook on both reported sources. The old
+rule path remains present and the seventh original is unknown. No power
+write is indicated. A read-only comparison shows matches, differences and
+unavailable data separately. Keep current settings leaves admission locked.
+The final CLT run passed 218 test bodies and 24 smoke checks. One earlier
+fallback run stopped in an existing asynchronous assertion fixture. Both
+subsequent runs passed. No XCTest or hardware acceptance is implied.
+
 ## Guided power review · local native candidate
 
 - [x] Use managed values from the existing profile reader and keep Diagnostics independent of storage.

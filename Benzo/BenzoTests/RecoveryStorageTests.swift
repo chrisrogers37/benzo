@@ -141,6 +141,38 @@ final class RecoveryStorageTests: XCTestCase {
         }
     }
 
+    func testEarlierComparisonRequiresOnlyOneSafeFileAndNeverCreatesStorage() throws {
+        try withScratch { parent in
+            let fm = FileManager.default
+            let dir = parent.appendingPathComponent("Benzo", isDirectory: true)
+            let store = makeStore(dir)
+            XCTAssertThrowsError(try store.readEarlierSettings())
+            XCTAssertFalse(fm.fileExists(atPath: dir.path))
+            try fm.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o755])
+            let backup = dir.appendingPathComponent("original-pmset.json")
+            let data = Data(#"{"values":{"womp":"0"},"capturedAt":123}"#.utf8)
+            try data.write(to: backup)
+            XCTAssertEqual(try store.readEarlierSettings(), data)
+            XCTAssertThrowsError(try store.acquireLock())
+            XCTAssertEqual(try fm.contentsOfDirectory(atPath: dir.path), ["original-pmset.json"])
+            XCTAssertEqual((try fm.attributesOfItem(atPath: dir.path)[.posixPermissions] as? NSNumber)?.intValue, 0o755)
+            for name in ["sleep-intent.json", "recovery.lock", ".benzo-review.tmp", "other"] {
+                let marker = dir.appendingPathComponent(name)
+                try data.write(to: marker)
+                XCTAssertThrowsError(try store.readEarlierSettings())
+                try fm.removeItem(at: marker)
+            }
+            let link = parent.appendingPathComponent("alias")
+            try fm.linkItem(at: backup, to: link)
+            XCTAssertThrowsError(try store.readEarlierSettings())
+            try fm.removeItem(at: link)
+            try fm.moveItem(at: backup, to: link)
+            try fm.createSymbolicLink(at: backup, withDestinationURL: link)
+            XCTAssertThrowsError(try store.readEarlierSettings())
+            XCTAssertEqual(try Data(contentsOf: link), data)
+        }
+    }
+
     func testNonPrivateFolderIsNotAdoptedEvenWhenEmpty() throws {
         try withScratch { parent in
             let directory = parent.appendingPathComponent("Benzo", isDirectory: true)

@@ -225,6 +225,75 @@ struct DiagnosticView: View {
     }
 }
 
+struct EarlierSettingsView: View {
+    let review: EarlierSettingsReview
+
+    private var ruleStatus: String {
+        switch review.rule {
+        case .legacyRulePresent: return "File present"
+        case .noLegacyRule: return "File not found"
+        case .unknown: return "Unknown"
+        }
+    }
+
+    var body: some View {
+        let sources = review.reading.snapshot.profiles
+        let count = review.saved.count
+        VStack(alignment: .leading, spacing: 12) {
+            Text(review.allSavedMatch ? "Saved values match" :
+                 review.hasDifferences ? "Review the differences" : "Some values unavailable")
+                .font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            Text("The earlier backup covers \(count) of \(ManagedKey.allCases.count) settings. It doesn’t identify a power source or prove what was restored.")
+            ForEach(sources, id: \.self) { source in
+                let compared = review.comparable(source)
+                ReportLine(source.title, compared == 0 ? "No overlap" : "\(review.matches(source)) of \(compared) match")
+                if compared < count {
+                    Text(count - compared == 1 ? "One saved value unavailable on \(source.name)." :
+                         "\(count - compared) saved values unavailable on \(source.name).")
+                        .font(BenzoTheme.small).foregroundColor(BenzoTheme.textMuted)
+                }
+            }
+            DisclosureGroup("Compare settings") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(review.reading.date.formatted(date: .abbreviated, time: .shortened))
+                        .foregroundColor(BenzoTheme.textMuted)
+                    ForEach(ManagedKey.allCases, id: \.self) { key in
+                        let cell = ManagedCell(profile: .ac, key: key)
+                        PaperRule()
+                        Text(cell.displayName).font(BenzoTheme.heading).accessibilityAddTraits(.isHeader)
+                        ReportLine("Earlier backup", review.saved[key].map { cell.formatted($0) } ?? "Not saved")
+                        ForEach(sources, id: \.self) { source in
+                            let current = review.reading.snapshot.value(for: .init(profile: source, key: key))
+                            ReportLine(source.title, current.map { cell.formatted($0) } ?? "Not reported")
+                        }
+                    }
+                }
+                .padding(.top, 8).font(BenzoTheme.small)
+            }
+            PaperRule()
+            ReportLine("Saved active switch", review.active.map { $0 ? "On" : "Off" } ?? "Unknown")
+            ReportLine("Earlier access rule", ruleStatus)
+            Text("Power controls stay locked")
+                .font(BenzoTheme.heading).accessibilityAddTraits(.isHeader)
+            Text(review.rule == .legacyRulePresent
+                 ? "An administrator needs to review the old access rule separately. Keep the backup and folder permissions intact."
+                 : "The backup and folder need review before power changes are available. Keep both intact.")
+            DisclosureGroup("Folder and access details") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("The Benzo folder has mode 0755. New recovery records require 0700. Changing the mode alone cannot resolve earlier access.")
+                    Text("~/Library/Application Support/Benzo/original-pmset.json").font(BenzoTheme.mono)
+                    Text("/private/etc/sudoers.d/benzo").font(BenzoTheme.mono)
+                    Text("Only the file location was checked. Benzo hasn’t verified the rule’s contents or effect.")
+                }
+                .textSelection(.enabled).font(BenzoTheme.small).padding(.top, 8)
+            }
+            Text("Keeping your settings leaves power, permissions and the backup untouched.")
+                .font(BenzoTheme.small).foregroundColor(BenzoTheme.textMuted)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 struct RecoveryFolderNotice: View {
     @ObservedObject var viewModel: BenzoViewModel
 

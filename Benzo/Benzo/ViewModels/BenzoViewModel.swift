@@ -142,7 +142,7 @@ final class BenzoViewModel: ObservableObject {
         (helperReadiness == .ready || helperReadiness == .unavailable(.incompatible)) && canChangeHelperInstallation
     }
     var canBeginHelperSetup: Bool {
-        !dependencies.coordinator.admitted && !isPerformingHelperSetup && !isRefreshingHelper && !isPreparingToQuit
+        folderIssue == nil && !dependencies.coordinator.admitted && !isPerformingHelperSetup && !isRefreshingHelper && !isPreparingToQuit
     }
     private var canChangeHelperInstallation: Bool {
         canBeginHelperSetup && controlState == .off && !hasSession && !executionUncertain && !sleepRequestInFlight
@@ -296,6 +296,19 @@ final class BenzoViewModel: ObservableObject {
             return false
         }
         return true
+    }
+
+    // Called only from the folder review. No admission, preference write,
+    // privileged command, or mutation of the proposed settings.
+    func earlierSettings() async -> EarlierSettingsReview? {
+        guard folderIssue == .permissions(0o755), !hasSession, !executionUncertain,
+              let reading = try? await readProfiles(), !Task.isCancelled,
+              folderIssue == .permissions(0o755), !hasSession, !executionUncertain,
+              let data = try? dependencies.readEarlierSettings() else { return nil }
+        let flag = dependencies.preferences.object(forKey: BenzoPreferenceKey.isActive) as? NSNumber
+        let active = flag.flatMap { CFGetTypeID($0) == CFBooleanGetTypeID() ? $0.boolValue : nil }
+        return EarlierSettingsReview(data: data, reading: reading, active: active,
+                                     rule: dependencies.observePermission())
     }
 
     var profiles: ProfileReading? { dependencies.coordinator.observedProfiles }
@@ -502,4 +515,51 @@ final class BenzoViewModel: ObservableObject {
             errorMessage = "Failed to update launch at login: \(error.localizedDescription)"
         }
     }
+}
+
+/// Untrusted, display-only history. No source identity or change ownership is
+/// available in the older flat format, even when every comparable value matches.
+struct EarlierSettingsReview {
+    let saved: [ManagedKey: Int]
+    let reading: ProfileReading
+    let active: Bool?
+    let rule: PermissionObservation
+
+    init?(data: Data, reading: ProfileReading, active: Bool?, rule: PermissionObservation) {
+        struct Flat: Decodable { let values: [String: String]; let capturedAt: Double }
+        guard data.count <= 65_536, let backup = try? JSONDecoder().decode(Flat.self, from: data),
+              backup.capturedAt.isFinite, backup.capturedAt >= 0 else { return nil }
+        // A decoder can collapse duplicate object keys. Count all structural
+        // separators outside JSON strings, including unknown outer fields.
+        var fields = 0, quoted = false, escaped = false
+        for byte in data {
+            if escaped { escaped = false }
+            else if quoted && byte == 92 { escaped = true }
+            else if byte == 34 { quoted.toggle() }
+            else if !quoted && byte == 58 { fields += 1 }
+        }
+        guard fields == backup.values.count + 2 else { return nil }
+        var values: [ManagedKey: Int] = [:]
+        for key in ManagedKey.allCases {
+            guard let raw = backup.values[key.rawValue] else { continue }
+            guard let value = Int(raw), String(value) == raw, key.isValid(value) else { return nil }
+            values[key] = value
+        }
+        guard !values.isEmpty else { return nil }
+        self.saved = values
+        self.reading = reading
+        self.active = active
+        self.rule = rule
+    }
+
+    func comparable(_ source: PowerProfile) -> Int {
+        saved.keys.filter { reading.snapshot.value(for: .init(profile: source, key: $0)) != nil }.count
+    }
+
+    func matches(_ source: PowerProfile) -> Int {
+        saved.filter { reading.snapshot.value(for: .init(profile: source, key: $0.key)) == $0.value }.count
+    }
+
+    var allSavedMatch: Bool { reading.snapshot.profiles.allSatisfy { matches($0) == saved.count } }
+    var hasDifferences: Bool { reading.snapshot.profiles.contains { matches($0) < comparable($0) } }
 }

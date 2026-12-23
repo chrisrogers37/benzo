@@ -1,6 +1,11 @@
 # Guided power review
 
-**Product direction for future work.** The private e938cdc build still uses the
+**Native candidate.** The guided preview and read-only comparison are implemented
+locally. A lone, readable backup in an account-owned 0755 folder can be compared
+under **Review earlier settings**. **Keep current settings** returns home without
+granting access, changing files or persisting a recovery decision. Folder repair,
+legacy rule retirement and automatic migration remain outside this version.
+The private e938cdc build still uses the
 existing [recovery and removal rules](../README.md#recovery-and-removal).
 It has no in-app legacy migration. This design adds no new authority.
 

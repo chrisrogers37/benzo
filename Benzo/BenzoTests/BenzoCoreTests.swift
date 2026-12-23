@@ -201,6 +201,81 @@ final class BenzoCoreTests: XCTestCase {
         XCTAssertTrue(harness.transport.writes.isEmpty)
     }
 
+    func testEarlierComparisonLeavesOneUnknownAndKeepsTheOldRuleAndBackup() async throws {
+        let f = FakeDependencies(previousSelection: false)
+        f.store.error = RecoveryFolderIssue.permissions(0o755)
+        f.transport.batteryValues = f.transport.values
+        f.preferences.values[BenzoPreferenceKey.isActive] = false
+        f.permissionObservation = .legacyRulePresent
+        let bytes = Data(#"{"capturedAt":123,"values":{"hibernatemode":"3","standby":"1","autopoweroff":"1","powernap":"1","womp":"1","tcpkeepalive":"1","sleep":"10"}}"#.utf8)
+        f.store.legacy = bytes
+        let vm = f.makeViewModel()
+        await vm.reconcile()
+        let locks = f.store.lockCalls
+        let first = await vm.earlierSettings()
+        let review = try XCTUnwrap(first)
+        XCTAssertTrue(review.allSavedMatch)
+        XCTAssertEqual(review.saved.count, 6)
+        XCTAssertNil(review.saved[.proximitywake])
+        XCTAssertEqual(review.matches(.ac), 6)
+        XCTAssertEqual(review.matches(.battery), 6)
+        XCTAssertEqual(review.active, false)
+        XCTAssertEqual(review.rule, .legacyRulePresent)
+        f.transport.batteryValues?["womp"] = 0
+        let changed = await vm.earlierSettings()
+        XCTAssertEqual(changed?.matches(.battery), 5)
+        XCTAssertEqual(changed?.allSavedMatch, false)
+        XCTAssertEqual(changed?.hasDifferences, true)
+        f.transport.batteryValues?["womp"] = 1
+        f.transport.values["powernap"] = nil
+        let missing = await vm.earlierSettings()
+        XCTAssertEqual(missing?.comparable(.ac), 5)
+        XCTAssertEqual(missing?.hasDifferences, false)
+        XCTAssertEqual(missing?.allSavedMatch, false)
+        XCTAssertEqual(missing?.matches(.ac), 5)
+        XCTAssertTrue(vm.needsRecovery)
+        XCTAssertFalse(vm.canBeginHelperSetup)
+        XCTAssertFalse(vm.canRestore)
+        XCTAssertNil(vm.proposedReview)
+        XCTAssertEqual(f.store.lockCalls, locks)
+        XCTAssertEqual(f.store.legacy, bytes)
+        XCTAssertNil(f.store.journal)
+        XCTAssertTrue(f.preferences.writes.isEmpty)
+        XCTAssertTrue(f.transport.writes.isEmpty)
+        XCTAssertTrue(f.transport.sleepRequests.isEmpty)
+        XCTAssertEqual(f.helperSetup.calls, ["refresh"])
+    }
+
+    func testEarlierComparisonRejectsAmbiguousBackupAndUnknownFlagsStayUnknown() async {
+        let f = FakeDependencies()
+        f.store.error = RecoveryFolderIssue.permissions(0o755)
+        f.permissionObservation = .unknown("private error")
+        let vm = f.makeViewModel()
+        await vm.reconcile()
+        for json in [
+            #"{"capturedAt":11,"values":{"womp":"0","womp":"1"}}"#,
+            #"{"capturedAt":11,"values":{"womp":"0","w\u006fmp":"1"}}"#,
+            #"{"capturedAt":11,"values":{"womp":"2"}}"#,
+            #"{"capturedAt":11,"values":{"womp":true}}"#,
+            #"{"capturedAt":11,"values":{"sleep":"10"}}"#,
+            #"{"capturedAt":11,"values":{"womp":"1"},"other":null}"#
+        ] {
+            f.store.legacy = Data(json.utf8)
+            let result = await vm.earlierSettings()
+            XCTAssertNil(result)
+        }
+        f.store.legacy = Data(#"{"capturedAt":11,"values":{"womp":"1"}}"#.utf8)
+        let result = await vm.earlierSettings()
+        XCTAssertNotNil(result)
+        XCTAssertNil(result?.active)
+        XCTAssertEqual(result?.rule, .unknown("private error"))
+        f.transport.captureError = RecoveryEvidenceError.invalid("Unavailable")
+        let failed = await vm.earlierSettings()
+        XCTAssertNil(failed)
+        XCTAssertTrue(vm.needsRecovery)
+        XCTAssertTrue(f.transport.writes.isEmpty)
+    }
+
     func testReadOnlyProfilesWithLegacyFolderNeverUnlockOrTouchEvidence() async throws {
         let harness = FakeDependencies()
         harness.store.error = RecoveryFolderIssue.permissions(0o755)

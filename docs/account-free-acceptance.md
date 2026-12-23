@@ -32,10 +32,16 @@ manifest passed. The read-only folder check reported account ownership, mode
 pending marker names. The check does not open the backup or enumerate every
 entry. The installed copy was not separately verified by that check.
 
+The owner subsequently ran a separate read-only comparison. The only entry
+seen was the earlier snapshot. The saved active flag was off and the old rule
+path was present. All six saved keys matched both Battery and AC power.
+The seventh original is unknown. No difference supports a power write.
+The rule’s contents and effective permissions remain unverified.
+
 **Open issue.** The directory check failed before reading recovery records.
 Preserve the folder, all records and the current session. An older release kept
 the flat backup after switching off. Its presence establishes neither an active
-settings change nor verified restoration. See the proposed [legacy review](guided-power-review.md#review-an-older-installation).
+settings change nor verified restoration. See the [legacy review](guided-power-review.md#review-an-older-installation).
 No repair, permission change, power operation, physical sleep test or studio
 equipment test was part of this acceptance. No checklist item below is closed by this report.
 

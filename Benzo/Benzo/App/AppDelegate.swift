@@ -58,6 +58,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             loginItem: LiveLoginItemClient(),
             helperSetup: helper,
             observePermission: observePermission,
+            readEarlierSettings: {
+                guard let journal = store as? DurableJournal else {
+                    throw RecoveryEvidenceError.invalid("No verified account storage.")
+                }
+                return try journal.readEarlierSettings()
+            },
             fetchSleepData: { await diagnostics.fetchSleepData() },
             fetchUSBDevices: { await diagnostics.fetchUSBDevices() },
             readObservedSettings: { await diagnostics.readObservedSettings() },
@@ -144,8 +150,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 application.reply(toApplicationShouldTerminate: false)
                 return
             }
-            alert.messageText = "Benzo could not finish restoring settings."
-            alert.informativeText = "\(viewModel.controlState.message)\n\nSettings may remain changed. Quit Anyway preserves the recovery evidence for the next launch."
+            if viewModel.folderIssue != nil && !viewModel.hasSession {
+                alert.messageText = "Benzo couldn’t verify earlier changes."
+                alert.informativeText = "\(viewModel.controlState.message)\n\nQuit Anyway leaves the folder and its contents in place. It won’t mark anything restored."
+            } else {
+                alert.messageText = "Benzo could not finish restoring settings."
+                alert.informativeText = "\(viewModel.controlState.message)\n\nSettings may remain changed. Quit Anyway preserves the recovery evidence for the next launch."
+            }
             alert.addButton(withTitle: "Retry")
             alert.addButton(withTitle: "Stay Open")
             alert.addButton(withTitle: "Quit Anyway")
