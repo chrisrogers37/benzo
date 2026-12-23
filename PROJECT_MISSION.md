@@ -12,6 +12,7 @@ The [October 2026 evaluation](documentation/plans/00_benzo-evaluation_2026-10-25
 
 ## Guiding principles
 
+- **Start with this Mac.** At app startup read and explain the actual settings for each reported power source. A difference from a suggestion is normal. Keep Diagnostics usable without setup. Offer changes only by choice, preview the exact differences and capture the immediate baseline before writing. On restore, touch only values Benzo changed and protect subsequent user or macOS edits. See the [guided power review design](docs/guided-power-review.md).
 - **Show what the Mac can establish.** A sleep request, macOS sleep and wake observations, verified settings, and physical outcomes each need their own evidence. Show gaps and timestamp observations so users can judge what the Mac reported and when.
 - **Keep power changes explicit and reversible.** Capture the reported originals per profile, preserve recovery evidence, and require a user decision when settings conflict or execution is uncertain.
 - **Keep the explanation local.** Use on-demand macOS observations first. New retention or sharing needs a clear user benefit, a defined scope, and explicit consent.

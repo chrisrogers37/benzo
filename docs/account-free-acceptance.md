@@ -26,12 +26,18 @@ the ad-hoc Swift Command Line Tools build. Full Xcode and XCTest remain open.
 | History | Diagnostics displayed a December 23 sleep at 11:23 and wake at 11:33, a reported 9-minute interval, reason `EC.PowerButton/User` and battery from 96% to 96%. The displayed times are minute labels. Exact timestamps and the physical cause were not independently verified. |
 | Awake now | The snapshot showed three idle-sleep prevention processes and no system-sleep assertions. These describe current requests only. |
 
+At 12:35 ET the owner reported that every entry in the original e938cdc package
+manifest passed. The read-only folder check reported account ownership, mode
+0755 and the legacy backup name. It saw no listed modern recovery, execution or
+pending marker names. The check does not open the backup or enumerate every
+entry. The installed copy was not separately verified by that check.
+
 **Open issue.** The directory check failed before reading recovery records.
-The marker summary was pending at the time of this report. Preserve the folder,
-all records and the current session. This observation establishes neither
-an active settings change nor verified restoration. No repair, permission
-change, power operation, physical sleep test or studio equipment test was
-part of this acceptance. No checklist item below is closed by this report.
+Preserve the folder, all records and the current session. An older release kept
+the flat backup after switching off. Its presence establishes neither an active
+settings change nor verified restoration. See the proposed [legacy review](guided-power-review.md#review-an-older-installation).
+No repair, permission change, power operation, physical sleep test or studio
+equipment test was part of this acceptance. No checklist item below is closed by this report.
 
 ### November 15, 2026 · Account-free development artifact
 

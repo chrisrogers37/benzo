@@ -1,5 +1,21 @@
 # Benzo Open Work
 
+## Current settings and legacy review
+
+- [x] Record the MacBook marker result and trace what the older backup proves.
+- [x] Verify a single read-only developer check on offline fixtures.
+- [x] Document ordinary startup, voluntary preview, recovery and verification in the product and contributor guidance.
+
+### Review
+
+The owner’s e938cdc check found an account-owned 0755 folder and the legacy
+backup name. No listed modern or pending marker names were seen. The flat
+snapshot and saved active flag cannot establish per-source ownership.
+The one-time private developer comparison passed 29 offline fixture checks.
+No MacBook data was read here. The [guided review](../docs/guided-power-review.md)
+is a design for future implementation. The app, website and package remain
+unchanged. The next evidence is the short MacBook comparison report.
+
 ## MacBook recovery investigation after e938cdc
 
 - [x] Record the owner’s partial MacBook checks separately from fixture evidence.
