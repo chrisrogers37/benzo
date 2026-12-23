@@ -1,5 +1,24 @@
 # Benzo Open Work
 
+## MacBook follow-up on df93622
+
+- [x] Trace the directory refusal and login check without reading host state. Retain every storage guard and the recovery interlock.
+- [x] Explain unknown state on opening and in Last change. Keep the capsule plus a template warning and expose Diagnostics.
+- [x] Preserve USB reports and tuck long assertions and raw settings into disclosures.
+- [x] Check fresh and preexisting folders with isolated fixtures. Exercise sleep log variants, failure and pairing boundaries.
+- [x] Review rendered panels and compile the production targets. Keep image verification with the private candidate.
+
+### Local review of the MacBook follow-up
+
+The app and command linked under Swift 6.2. The fallback harness passed 180 test
+methods with Swift assertions, 24 smoke checks and 72 stub packaging checks.
+Offscreen fixtures cover the revised warning, unknown history, four process
+owners, long assertion detail, device requirements and read-only settings.
+A missing leaf created private storage. Existing 0755 folders with and without
+legacy evidence were refused without changes. Neither the MacBook folder nor
+its log was inspected. See the private build evidence for mounted verification.
+Full Xcode, XCTest and hardware acceptance remain open.
+
 ## Native Night Shift follow-up
 
 - [x] Check main at #114, direction C, #113 and the native permission, data and recovery boundaries.

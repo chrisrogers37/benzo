@@ -126,6 +126,42 @@ final class RecoveryStorageTests: XCTestCase {
         }
     }
 
+    func testMissingLeafCreatesPrivateEmptyStorageAndReopensSafely() throws {
+        try withScratch { parent in
+            let directory = parent.appendingPathComponent("Benzo", isDirectory: true)
+            for _ in 0..<2 {
+                let store = makeStore(directory)
+                try store.acquireLock()
+                let attributes = try FileManager.default.attributesOfItem(atPath: directory.path)
+                XCTAssertEqual((attributes[.ownerAccountID] as? NSNumber)?.uint32Value, getuid())
+                XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o700)
+                XCTAssertNil(try store.loadJournal())
+                XCTAssertNil(try store.loadLegacyEvidence())
+            }
+        }
+    }
+
+    func testNonPrivateFolderIsNotAdoptedEvenWhenEmpty() throws {
+        try withScratch { parent in
+            let directory = parent.appendingPathComponent("Benzo", isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                   attributes: [.posixPermissions: 0o755])
+            let legacy = directory.appendingPathComponent("original-pmset.json")
+            let bytes = Data("legacy fixture".utf8)
+            for populated in [false, true] {
+                if populated { try bytes.write(to: legacy) }
+                XCTAssertThrowsError(try makeStore(directory).acquireLock()) { error in
+                    XCTAssertEqual(error as? RecoveryFolderIssue, .permissions(0o755))
+                }
+                let attributes = try FileManager.default.attributesOfItem(atPath: directory.path)
+                XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o755)
+                XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path),
+                               populated ? ["original-pmset.json"] : [])
+                if populated { XCTAssertEqual(try Data(contentsOf: legacy), bytes) }
+            }
+        }
+    }
+
     func testLegacyBytesArePreservedAndSymlinkAndUnsafeDirectoryAreRefused() throws {
         try withScratch { directory in
             let store = makeStore(directory)

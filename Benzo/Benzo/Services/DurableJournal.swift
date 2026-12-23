@@ -478,7 +478,7 @@ final class DurableJournal: RecoveryStoring {
             if mkdirat(ancestor, name, mode_t(0o700)) == 0 { created = true }
             else if errno != EEXIST { throw invalid("Private recovery storage could not be created.") }
             let fd = openat(ancestor, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-            guard fd >= 0 else { throw invalid("Recovery storage is not a safe directory.") }
+            guard fd >= 0 else { throw RecoveryFolderIssue.inaccessible }
             do {
                 try validateDirectory(fd)
                 if created { try syncDirectory(ancestor) }
@@ -501,10 +501,11 @@ final class DurableJournal: RecoveryStoring {
 
     private func validateDirectory(_ fd: Int32) throws {
         var info = stat()
-        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR,
-              info.st_uid == uid, (info.st_mode & 0o7777) == 0o700 else {
-            throw invalid("Recovery storage must be an account-owned private directory.")
-        }
+        guard fstat(fd, &info) == 0 else { throw RecoveryFolderIssue.inaccessible }
+        guard (info.st_mode & S_IFMT) == S_IFDIR else { throw RecoveryFolderIssue.unexpectedType }
+        guard info.st_uid == uid else { throw RecoveryFolderIssue.differentOwner }
+        let mode = info.st_mode & 0o7777
+        guard mode == 0o700 else { throw RecoveryFolderIssue.permissions(mode) }
     }
 
     private func checkDirectoryIdentity() throws {

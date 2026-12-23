@@ -359,6 +359,9 @@ final class BenzoViewModel: ObservableObject {
     // AppKit owns the terminateLater / Retry / Stay Open / Quit Anyway decision.
     func quit() { dependencies.terminate() }
 
+    var folderIssue: RecoveryFolderIssue? { dependencies.coordinator.folderIssue }
+    var changeStatus: String { folderIssue == nil ? settingsSessionSummary.status : "Unknown" }
+
     var needsRecovery: Bool {
         if case .recoveryRequired = controlState { return true }
         return false
@@ -366,7 +369,9 @@ final class BenzoViewModel: ObservableObject {
 
     func preparePopover(diagnostics: Bool) {
         showHelperSetup = false
-        panel = (isActive || needsRecovery || hasSession) ? .power : .home
+        // If the folder failed validation before we could read any session,
+        // show the locked status and read-only Diagnostics on the welcome screen.
+        panel = (isActive || hasSession || (needsRecovery && folderIssue == nil)) ? .power : .home
         showDiagnostics = diagnostics
     }
 
@@ -435,7 +440,9 @@ final class BenzoViewModel: ObservableObject {
 
     private func publishControlState() {
         controlState = dependencies.coordinator.state
-        if needsRecovery || isActive { panel = .power }
+        if isActive || (needsRecovery && (folderIssue == nil || dependencies.coordinator.hasSession)) {
+            panel = .power
+        }
         conflicts = dependencies.coordinator.conflicts
         unavailableSettings = dependencies.coordinator.unavailable
         executionUncertain = dependencies.coordinator.executionUncertain

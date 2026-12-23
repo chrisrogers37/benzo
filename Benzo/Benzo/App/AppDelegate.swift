@@ -173,16 +173,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func updateIcon(state: ControlState) {
         guard let button = statusItem?.button else { return }
-        button.setAccessibilityLabel("Benzo: \(state.title)")
-        button.toolTip = "\(state.title). \(state.message)"
-        if state.isBusy || { if case .recoveryRequired = state { return true }; return false }() {
-            let symbol = state.isBusy ? "hourglass" : "exclamationmark.triangle.fill"
-            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: state.title)
-            button.contentTintColor = state.isBusy ? .secondaryLabelColor : .systemOrange
-            return
-        }
+        let title = viewModel.folderIssue == nil ? state.title : "Recovery folder warning"
+        button.setAccessibilityLabel("Benzo: \(title)")
+        button.toolTip = "\(title). \(state.message)"
+        // AppKit follows the menu bar appearance, which can differ from the app.
         button.contentTintColor = nil
-        button.image = BenzoTheme.statusIcon(active: state.isActive)
+        switch state {
+        case .checking, .applying, .restoring:
+            let image = NSImage(systemSymbolName: "hourglass", accessibilityDescription: title)
+            image?.isTemplate = true
+            button.image = image
+        case .recoveryRequired:
+            button.image = BenzoTheme.statusIcon(active: false, warning: true)
+        case .off, .activeVerified:
+            button.image = BenzoTheme.statusIcon(active: state.isActive)
+        }
     }
 
     @objc private func togglePopover() {

@@ -18,7 +18,9 @@ struct PopoverContentView: View {
         if viewModel.showDiagnostics { return "Diagnostics" }
         switch viewModel.panel {
         case .home: return nil
-        case .power: return viewModel.needsRecovery ? "Recovery required" : "Power settings"
+        case .power:
+            if viewModel.folderIssue != nil { return "Recovery folder" }
+            return viewModel.needsRecovery ? "Recovery required" : "Power settings"
         case .lastChange: return "Last change"
         }
     }
@@ -97,6 +99,16 @@ struct PopoverContentView: View {
         } else {
             switch viewModel.panel {
             case .home: home
+            case .power where viewModel.folderIssue != nil:
+                VStack(alignment: .leading, spacing: 14) {
+                    RecoveryFolderNotice(viewModel: viewModel)
+                    diagnosticsButton(.primary)
+                    Button("Check again") { Task { await viewModel.reconcile() } }
+                        .buttonStyle(PaperButton(.link))
+                        .accessibilityHint("Retry recovery verification")
+                        .frame(maxWidth: .infinity)
+                }
+                .padding(.vertical, 18)
             case .power:
                 PowerSettingsView(viewModel: viewModel) {
                     Button(viewModel.hasHelperAccess ? "Manage power access" : "Review power access") {
@@ -109,7 +121,7 @@ struct PopoverContentView: View {
                     .frame(maxWidth: .infinity)
                 }
             case .lastChange:
-                LastChangeView(summary: viewModel.settingsSessionSummary)
+                LastChangeView(viewModel: viewModel)
                 Button("Done", action: back)
                     .buttonStyle(PaperButton())
                     .padding(.bottom, 18)
@@ -169,7 +181,7 @@ struct PopoverContentView: View {
             if viewModel.lastSleep != nil || ![.none, .checking].contains(viewModel.settingsSessionSummary.phase) {
                 Button { viewModel.panel = .lastChange } label: {
                     HStack(spacing: 7) {
-                        ReportLine("Last change", viewModel.settingsSessionSummary.status)
+                        ReportLine("Last change", viewModel.changeStatus)
                         Image(systemName: "chevron.right").font(.system(size: 10)).accessibilityHidden(true)
                     }
                     .frame(minHeight: 46).contentShape(Rectangle())
@@ -183,7 +195,13 @@ struct PopoverContentView: View {
                 Text(message).foregroundColor(BenzoTheme.textMuted).padding(.bottom, 12)
             }
 
-            if viewModel.needsRecovery || (viewModel.hasHelperAccess && viewModel.lastSleep == nil) {
+            if viewModel.folderIssue != nil {
+                Text("Benzo can’t verify its recovery folder. Power controls are locked. Leave existing files in place.")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, 14)
+                diagnosticsButton(.primary)
+                powerButton(.link).padding(.top, 6)
+            } else if viewModel.needsRecovery || (viewModel.hasHelperAccess && viewModel.lastSleep == nil) {
                 if viewModel.controlState == .off {
                     Text("Choose which power settings to change. Benzo saves the originals so you can restore them.")
                         .lineSpacing(2)
@@ -242,8 +260,12 @@ struct PopoverContentView: View {
 
     private func powerButton(_ style: PaperButton.Kind) -> some View {
         Button { viewModel.panel = .power } label: {
-            Label(viewModel.needsRecovery ? "Review recovery" : "Power settings",
-                  systemImage: viewModel.needsRecovery ? "exclamationmark.triangle" : "slider.horizontal.3")
+            if viewModel.folderIssue != nil {
+                Label("Review folder issue", systemImage: "exclamationmark.triangle")
+            } else {
+                Label(viewModel.needsRecovery ? "Review recovery" : "Power settings",
+                      systemImage: viewModel.needsRecovery ? "exclamationmark.triangle" : "slider.horizontal.3")
+            }
         }
         .buttonStyle(PaperButton(style))
         .focused($focus, equals: .power)

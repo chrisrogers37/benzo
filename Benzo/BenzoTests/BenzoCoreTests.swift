@@ -119,6 +119,41 @@ final class BenzoCoreTests: XCTestCase {
         XCTAssertTrue(harness.login.calls.isEmpty)
     }
 
+    func testFolderIssueIsUnknownHistoryAndNeverEnablesControlsOrChangesLogin() async {
+        let harness = FakeDependencies()
+        harness.login.isEnabled = true
+        harness.store.error = RecoveryFolderIssue.permissions(0o755)
+        let vm = harness.makeViewModel(startupPolicy: .manual)
+        await vm.reconcile()
+        XCTAssertEqual(vm.folderIssue, .permissions(0o755))
+        XCTAssertTrue(vm.controlState.message.contains("0755"))
+        XCTAssertTrue(vm.controlState.message.contains("0700"))
+        XCTAssertEqual(vm.changeStatus, "Unknown")
+        XCTAssertTrue(vm.needsRecovery)
+        XCTAssertFalse(vm.hasSession)
+        XCTAssertFalse(vm.canToggleMaster)
+        XCTAssertFalse(vm.canRestore)
+        XCTAssertTrue(vm.isSelectionEditBlocked)
+        XCTAssertTrue(vm.launchAtLogin)
+        XCTAssertEqual(vm.panel, .home)
+        vm.preparePopover(diagnostics: false)
+        XCTAssertEqual(vm.panel, .home)
+        vm.preparePopover(diagnostics: true)
+        XCTAssertTrue(vm.showDiagnostics)
+        XCTAssertTrue(harness.login.calls.isEmpty)
+        XCTAssertEqual(harness.store.journalCommits, 0)
+        XCTAssertEqual(harness.transport.captureCalls, 0)
+        XCTAssertTrue(harness.transport.writes.isEmpty)
+        XCTAssertTrue(harness.transport.sleepRequests.isEmpty)
+        harness.store.error = RecoveryEvidenceError.invalid("Unresolved evidence")
+        await vm.reconcile()
+        XCTAssertNil(vm.folderIssue)
+        XCTAssertTrue(vm.needsRecovery)
+        XCTAssertEqual(vm.changeStatus, "Review required")
+        XCTAssertEqual(vm.panel, .power)
+        XCTAssertEqual(vm.controlState.message, "Unresolved evidence")
+    }
+
     func testAutomaticStartupReconcilesReadOnlyAndDoesNotTrustSavedActive() async {
         let harness = FakeDependencies()
         harness.preferences.values[BenzoPreferenceKey.isActive] = true
@@ -948,6 +983,53 @@ final class BenzoCoreTests: XCTestCase {
         guard case .failure(.malformedFormat) = DiagnosticService.parseUSBDevices("{\"SPUSBHostDataType\":[\(nested)]}") else {
             return XCTFail("Unbounded host nesting must be rejected")
         }
+    }
+
+    func testSleepHistorySeparatesLiveReportBeforeDecoding() async throws {
+        let reader = FakeReadCommandRunner()
+        let service = DiagnosticService(reader: reader)
+        let record = "2026-11-02 12:00:00 -0500 Sleep Entering Sleep state"
+        let report = "\n2026-11-02 12:10:00 -0500 : Showing all currently held IOKit power assertions\nAssertion status system-wide:\n"
+        var bytes = Data((record + report + "Listed by owning process:\n pid 12(Audio): named: ").utf8)
+        bytes.append(0x8e) // MacRoman é in the live assertion name.
+        func capture(_ data: Data, truncated: Bool = false) -> CommandOutcome {
+            CommandOutcome(stdout: data, stderr: Data(), termination: .exited(0),
+                           outputComplete: true, outputTruncated: truncated, directChildStopped: true)
+        }
+        reader.outcome = capture(bytes)
+        let history = try await service.fetchSleepData().get()
+        XCTAssertEqual(history.sessions.count, 1)
+        XCTAssertNil(history.sessions.first?.wake)
+        reader.outcome = capture(bytes, truncated: true)
+        guard case .failure(.incompleteCapture) = await service.fetchSleepData() else { return XCTFail("Truncated log") }
+        for invalid in [Data(record.utf8) + Data([0x8e]) + Data(report.utf8),
+                        Data((record + "\nAssertion status system-wide:\n").utf8) + Data([0x8e])] {
+            reader.outcome = capture(invalid)
+            guard case .failure(.malformedFormat) = await service.fetchSleepData() else { return XCTFail("Bad history bytes") }
+        }
+    }
+
+    func testSleepLogMaintenanceBoundariesAndFullWakePromotion() throws {
+        let data = try DiagnosticService.parseSleepLog("""
+        2026-11-02 11:00:00 -0500 Sleep    Entering Sleep state
+        2026-11-02 11:10:00 -0500 Sleep    Entering DarkWake state due to 'Clamshell Sleep'
+        2026-11-02 11:20:00 -0500 Wake     DarkWake to FullWake from Deep Idle due to UserActivity
+        2026-11-02 12:00:00 -0500 Sleep    Entering Sleep state
+        2026-11-02 12:01:00 -0500 Start    powerd process is started
+        2026-11-02 12:02:00 -0500 Wake     Wake from Normal Sleep
+        2026-11-02 13:00:00 -0500 Sleep    Entering Sleep state Using BATT (Charge:63%)
+        2026-11-02 13:01:00 -0500 Wake  Requests    [process=fixture]
+        2026-11-02 13:02:00 -0500 Assertions   PID 42 Created "Charge:in progress"
+        2026-11-02 13:03:00 -0500 Assertions   PID 42 Released UserIsActive Using AC(Charge: 100)
+        2026-11-02 13:05:00 -0500 DarkWake    DarkWake from Deep Idle due to RTC
+        2026-11-02 13:10:00 -0500 Wake     DarkWake to FullWake [CDNVA] due to HID Activity: Using AC (Charge:62%)
+        """).get()
+        XCTAssertEqual(data.sessions.count, 3)
+        XCTAssertNil(data.sessions[2].pairedWake)
+        XCTAssertNil(data.sessions[1].pairedWake)
+        XCTAssertEqual(data.sessions[0].pairedWake?.reason, "HID Activity")
+        XCTAssertEqual(data.sessions[0].batteryAtSleep, 63)
+        XCTAssertEqual(data.sessions[0].batteryAtWake, 62)
     }
 
     func testSleepLogSupportedNoEventCaptureVersusUnsupportedOrMalformedCandidates() throws {

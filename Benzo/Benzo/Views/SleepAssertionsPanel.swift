@@ -100,22 +100,27 @@ struct SleepAssertionsPanel: View {
                             Spacer(minLength: 4)
                             Text("PID \(process.pid)").fixedSize().font(BenzoTheme.mono).foregroundColor(BenzoTheme.textMuted)
                         }
-                        ForEach(assertions) { assertion in
-                            Text(assertion.name.isEmpty ? assertion.type : assertion.name)
-                                .foregroundColor(BenzoTheme.textMuted)
-                        }
-                        DisclosureGroup("Assertion details") {
-                            VStack(alignment: .leading, spacing: 4) {
+                        DisclosureGroup {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(process.processName).font(BenzoTheme.mono)
                                 ForEach(assertions) { assertion in
-                                    Text(process.processName)
-                                    Text("\(assertion.type) · \(assertion.id)")
+                                    if !assertion.name.isEmpty { Text(assertion.name) }
+                                    Text("\(assertion.type) · \(assertion.id)").font(BenzoTheme.mono)
                                     ForEach(Array(assertion.details.enumerated()), id: \.offset) { _, detail in Text(detail) }
                                 }
                             }
                             .foregroundColor(BenzoTheme.textMuted)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .textSelection(.enabled)
+                            .textSelection(.enabled).padding(.vertical, 5)
+                        } label: {
+                            if let single = assertions.first, assertions.count == 1,
+                               !single.name.isEmpty, single.name.count <= 34 {
+                                Text(single.name).lineLimit(1).truncationMode(.tail)
+                            } else {
+                                Text(assertions.count == 1 ? "1 request" : "\(assertions.count) requests")
+                            }
                         }
+                        .foregroundColor(BenzoTheme.textMuted)
                         .tint(BenzoTheme.accentControl)
                         .accessibilityHint("Review details for \(process.displayName), process ID \(process.pid).")
                     }

@@ -7,6 +7,7 @@ enum ConflictChoice { case keepCurrent, restoreOriginal }
 @MainActor
 final class OperationCoordinator {
     private(set) var state: ControlState = .checking
+    private(set) var folderIssue: RecoveryFolderIssue?
     private(set) var conflicts: [RecoveryConflict] = []
     // Keep prior evidence through a failed read, but only offer choices after
     // the latest reconciliation has saved and published a fresh observation.
@@ -414,7 +415,8 @@ final class OperationCoordinator {
         onChange?()
     }
 
-    private func publish(_ value: ControlState, currentConflicts: Bool = false) {
+    private func publish(_ value: ControlState, currentConflicts: Bool = false, folderIssue: RecoveryFolderIssue? = nil) {
+        self.folderIssue = folderIssue
         conflictReadSucceeded = currentConflicts
         state = value
         onChange?()
@@ -422,7 +424,7 @@ final class OperationCoordinator {
     private func fail(_ error: Error) {
         if !sleepAdmissionActive { sleepFeedback = nil }
         if reportedSleep?.request != nil { reportedSleep?.outcome = .unknown }
-        publish(.recoveryRequired(error.localizedDescription))
+        publish(.recoveryRequired(error.localizedDescription), folderIssue: error as? RecoveryFolderIssue)
     }
     private func invalid(_ message: String) -> RecoveryEvidenceError { .invalid(message) }
 

@@ -26,9 +26,9 @@ enum BenzoTheme {
 
     /// The outline follows the menu bar. A filled capsule indicates verified
     /// settings even when the pink is indistinguishable from the background.
-    static func statusIcon(active: Bool) -> NSImage {
-        let image = NSImage(size: NSSize(width: 28, height: 22), flipped: false) { _ in
-            let rect = NSRect(x: 4, y: 5, width: 20, height: 12)
+    static func statusIcon(active: Bool, warning: Bool = false) -> NSImage {
+        let image = NSImage(size: NSSize(width: 32, height: 22), flipped: false) { _ in
+            let rect = NSRect(x: warning ? 2 : 6, y: 5, width: 20, height: 12)
             let capsule = NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6)
             if active {
                 NSColor(BenzoTheme.cover).setFill()
@@ -43,9 +43,16 @@ enum BenzoTheme {
             score.line(to: NSPoint(x: rect.maxX - 3, y: rect.midY))
             score.lineWidth = 1.1
             score.stroke()
+            if warning {
+                // A separate exclamation mark stays clear of the capsule at 1x.
+                NSColor.black.setFill()
+                NSBezierPath(roundedRect: NSRect(x: 26, y: 9, width: 2.5, height: 9),
+                             xRadius: 1.25, yRadius: 1.25).fill()
+                NSBezierPath(ovalIn: NSRect(x: 25.75, y: 4, width: 3, height: 3)).fill()
+            }
             return true
         }
-        image.isTemplate = !active
+        image.isTemplate = warning || !active
         return image
     }
 

@@ -21,7 +21,10 @@ struct DiagnosticView: View {
                 }
                 switch viewModel.sleepData {
                 case .idle, .loading: loading
-                case .failure(let error): Text(sleepFailureMessage(error)).foregroundColor(BenzoTheme.errorText)
+                case .failure(let error):
+                    Text(sleepFailureMessage(error))
+                        .foregroundColor(BenzoTheme.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
                 case .success(let data):
                     if let session = data.sessions.first {
                         sleepEntry(session)
@@ -42,7 +45,7 @@ struct DiagnosticView: View {
             SleepAssertionsPanel(model: sleepAssertions)
             PaperRule()
             DisclosureGroup {
-                LastChangeView(summary: viewModel.settingsSessionSummary)
+                LastChangeView(viewModel: viewModel)
             } label: { row("Last change", "arrow.counterclockwise") }
             if case .success(let data) = viewModel.sleepData {
                 PaperRule()
@@ -140,6 +143,10 @@ struct DiagnosticView: View {
                 if devices.isEmpty {
                     Text("No USB devices reported.")
                 }
+                if !devices.isEmpty {
+                    Text("USB names reported by macOS can include built-in hardware. Being listed doesn’t mean a device kept your Mac awake.")
+                        .font(BenzoTheme.small).foregroundColor(BenzoTheme.textMuted)
+                }
                 ForEach(devices) { device in
                     VStack(alignment: .leading, spacing: 3) {
                         Text(device.name).fontWeight(.semibold)
@@ -164,15 +171,24 @@ struct DiagnosticView: View {
             case .idle, .loading: loading
             case .failure: Text("Could not read settings.").foregroundColor(BenzoTheme.errorText)
             case .success(let settings):
-                ForEach(settings) { setting in
-                    VStack(alignment: .leading, spacing: 4) {
-                        ReportLine(setting.displayName, setting.displayValue)
-                        Text(setting.rawDetail).font(BenzoTheme.mono).foregroundColor(BenzoTheme.textMuted)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-                Text(settings.isEmpty ? "No settings reported." : "Current values reported by macOS.")
+                Text(settings.isEmpty ? "No settings reported." : "Read-only snapshot from macOS.")
                     .font(BenzoTheme.small).foregroundColor(BenzoTheme.textMuted)
+                ForEach(settings) { setting in
+                    ReportLine(setting.displayName, setting.displayValue)
+                }
+                if !settings.isEmpty {
+                    DisclosureGroup("Technical details") {
+                        VStack(alignment: .leading, spacing: 5) {
+                            ForEach(settings) { setting in
+                                Text(setting.actualValue == nil ? "\(setting.key) · Not reported" : setting.rawDetail)
+                            }
+                        }
+                        .font(BenzoTheme.mono).foregroundColor(BenzoTheme.textMuted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled).padding(.top, 6)
+                    }
+                    .font(BenzoTheme.small)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -180,10 +196,10 @@ struct DiagnosticView: View {
 
     private func sleepFailureMessage(_ error: DiagnosticReadError) -> String {
         switch error {
-        case .unsupportedFormat: return "Sleep history format is unsupported."
-        case .malformedFormat: return "Could not interpret sleep history."
-        case .incompleteCapture: return "Sleep history was incomplete."
-        case .commandFailed: return "Could not read sleep history."
+        case .unsupportedFormat: return "History unavailable. Benzo doesn’t recognize this log format."
+        case .malformedFormat: return "History unavailable. Benzo couldn’t verify the log entries."
+        case .incompleteCapture: return "History unavailable. The log was incomplete."
+        case .commandFailed: return "macOS didn’t return sleep history. Try refreshing."
         }
     }
 
@@ -197,12 +213,41 @@ struct DiagnosticView: View {
     }
 }
 
+struct RecoveryFolderNotice: View {
+    @ObservedObject var viewModel: BenzoViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Settings status unknown", systemImage: "lock")
+                .font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            Text(viewModel.controlState.message)
+            Text("~/Library/Application Support/Benzo")
+                .font(BenzoTheme.mono).foregroundColor(BenzoTheme.textMuted).textSelection(.enabled)
+            Text("Benzo can’t tell if earlier changes need restoring. Power controls are locked.")
+            Text("Leave the folder and its permissions unchanged. Share this message with support. You can still use Diagnostics.")
+                .foregroundColor(BenzoTheme.textMuted)
+        }
+        .lineSpacing(2)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 struct LastChangeView: View {
-    let summary: SettingsSessionSummary
+    @ObservedObject var viewModel: BenzoViewModel
+    private var summary: SettingsSessionSummary { viewModel.settingsSessionSummary }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(summary.status).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            if viewModel.folderIssue != nil {
+                RecoveryFolderNotice(viewModel: viewModel)
+            } else {
+                Text(summary.status).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                if summary.phase == .needsReview {
+                    if viewModel.needsRecovery { Text(viewModel.controlState.message) }
+                    Text("Leave the recovery record in place. Review recovery from the home screen before changing settings.")
+                        .foregroundColor(BenzoTheme.textMuted)
+                }
+            }
             if let date = summary.date {
                 let label = summary.phase == .active ? "Last verified" : "Session closed"
                 ReportLine(label, date.formatted(date: .abbreviated, time: .shortened))
