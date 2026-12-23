@@ -87,7 +87,9 @@ describe('shared page and app state', () => {
 
   it('uses public release, contact and privacy destinations and valid page targets', () => {
     render(<App />)
-    expect(screen.getByRole('heading', { level: 1, name: 'Who woke my Mac?' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 1, name: 'Let your Mac sleep.' })).toBeTruthy()
+    expect(screen.getByText('Sleep controls for Mac')).toBeTruthy()
+    expect(screen.getByText(/Turn off Power Nap or network wake from your menu bar/)).toBeTruthy()
     expect(screen.getByRole('region', { name: 'Explore the app' }).id).toBe('preview')
     const downloads = screen.getAllByRole('link', { name: 'Get Benzo for Mac' })
     expect(downloads).toHaveLength(2)

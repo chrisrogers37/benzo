@@ -3,6 +3,9 @@ import { previewVersion, releaseVersion } from './versions.js'
 // Marketing copy and public destinations. Native UI strings live in appPresentation.
 const repository = 'https://github.com/chrisrogers37/benzo'
 
+const headline = ['Let your', 'Mac sleep.']
+const context = 'Sleep controls for Mac'
+
 export const siteCopy = {
   brand: 'benzo',
   links: {
@@ -17,10 +20,10 @@ export const siteCopy = {
   },
   metadata: {
     canonical: 'https://benzo.work/',
-    title: 'Benzo — Sleep diagnostics and power settings for Mac',
-    description: 'Benzo is a free, open-source Mac menu bar app. Review the sleep and wake events macOS reports, change power settings and restore their original values.',
-    socialImage: 'night-shift-social.png',
-    socialImageAlt: 'Who woke my Mac? A sleepy Mac tucked under a checked quilt, beside the Benzo wordmark.',
+    title: `Benzo — ${context}`,
+    description: 'Benzo is a free, open-source menu bar app for Mac. Turn off Power Nap or network wake, restore your original settings, and review sleep and wake activity.',
+    socialImage: 'night-shift-social.png?v=sleep',
+    socialImageAlt: `${headline.join(' ')} A sleepy Mac tucked under a checked quilt, beside the Benzo wordmark.`,
   },
   navigation: { explore: 'Explore the app', privacy: 'Privacy', github: 'GitHub', home: 'Benzo home', skip: 'Skip to content' },
   download: {
@@ -29,11 +32,11 @@ export const siteCopy = {
     shortNote: 'Free for Mac · Opens GitHub Releases',
   },
   hero: {
-    context: 'Sleep diagnostics for Mac',
+    context,
     openSource: 'Open source',
     platform: 'Made for macOS 13+',
-    headline: ['Who woke', 'my Mac?'],
-    lead: 'See what macOS recorded when your Mac woke up. Change sleep settings and put them back when you’re done.',
+    headline,
+    lead: 'Turn off Power Nap or network wake from your menu\u00a0bar. Restore your usual settings.',
     imageAlt: 'A sleeping Mac curled up under a checked quilt',
     secondary: 'Try the demo',
   },

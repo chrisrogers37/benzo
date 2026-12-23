@@ -33,6 +33,14 @@ describe('Static landing page', () => {
     expect(document.documentElement.outerHTML).not.toMatch(/%BENZO_/)
   })
 
+  it('uses the current headline and sleep controls in sharing previews', () => {
+    const { document } = renderHead()
+    const headline = siteCopy.hero.headline.join(' ')
+    expect(document.title).toContain(siteCopy.hero.context)
+    expect(document.querySelector('meta[property="og:image:alt"]').content).toContain(headline)
+    expect(document.querySelector('meta[name="twitter:image:alt"]').content).toContain(headline)
+  })
+
   it('preserves literal text in HTML attributes and inline JSON', () => {
     const description = 'Read "$&" <now> & %BENZO_GUIDE% </script><b>test</b>'
     const { document, app } = renderHead({ ...siteCopy, metadata: { ...siteCopy.metadata, description } })
