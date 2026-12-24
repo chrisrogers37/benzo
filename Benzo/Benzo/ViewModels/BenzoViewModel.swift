@@ -127,6 +127,36 @@ final class BenzoViewModel: ObservableObject {
     var isSelectionEditBlocked: Bool { controlState != .off || dependencies.coordinator.admitted || isPreparingToQuit }
     var activeCount: Int { frozenSettings?.count ?? selectedSettings.count }
     var hasHelperAccess: Bool { helperReadiness == .ready && !isPerformingHelperSetup && !isPreparingToQuit }
+    // A pending operation or recovery issue has no safe two-position value.
+    var powerSwitchPosition: Bool? {
+        switch controlState {
+        case .off: return false
+        case .activeVerified: return true
+        case .checking, .applying, .restoring, .recoveryRequired: return nil
+        }
+    }
+
+    var canUsePowerSwitch: Bool {
+        guard !showHelperSetup, !showDiagnostics, panel == .home || panel == .power,
+              !isPreparingToQuit, !isPerformingHelperSetup, !sleepRequestInFlight,
+              !dependencies.coordinator.admitted, let on = powerSwitchPosition else { return false }
+        return on ? canRestore : !hasSession && !executionUncertain
+    }
+
+    func requestPower(_ on: Bool) async {
+        guard canUsePowerSwitch, powerSwitchPosition == !on else { return }
+        if !on {
+            await revertToDefaults()
+            return
+        }
+        // Turning on starts review. Only the confirmation button can apply.
+        let origin = panel
+        await refreshProfiles()
+        guard canUsePowerSwitch, panel == origin, controlState == .off else { return }
+        if profiles == nil { panel = .power }
+        else { panel = proposedReview == nil ? .suggestions : .preview }
+    }
+
     var canToggleMaster: Bool {
         !dependencies.coordinator.admitted && !sleepRequestInFlight && hasHelperAccess &&
             ((controlState == .off && activeCount > 0) || isActive)

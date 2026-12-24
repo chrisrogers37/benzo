@@ -10,6 +10,7 @@ struct PopoverContentView: View {
     private enum Control: Hashable { case back, diagnostics, change, power, menu, access }
     @State private var earlier: EarlierSettingsReview?
     @State private var keptCurrent = false
+    @State private var earlierRuleReported = false
     @State private var checkingEarlier = true
     @State private var returnTo: Control?
     @State private var setupOrigin: Control = .menu
@@ -22,7 +23,9 @@ struct PopoverContentView: View {
         switch viewModel.panel {
         case .home: return nil
         case .power:
-            if viewModel.folderIssue == .permissions(0o755) { return "Earlier settings" }
+            if viewModel.folderIssue == .permissions(0o755) {
+                return earlierRuleReported ? "Access review" : "Earlier settings"
+            }
             if viewModel.folderIssue != nil { return "Recovery folder" }
             return viewModel.needsRecovery ? "Recovery required" : "Power settings"
         case .suggestions: return "Suggestions"
@@ -57,6 +60,10 @@ struct PopoverContentView: View {
         .tint(BenzoTheme.accentControl)
         .frame(width: BenzoTheme.width)
         .background(BenzoTheme.surface)
+        .onChange(of: viewModel.folderIssue) { _ in
+            keptCurrent = false
+            earlierRuleReported = false
+        }
         .onChange(of: title) { value in
             updates.cancelCheck()
             let next = returnTo ?? (value == nil ? nil : .back)
@@ -75,13 +82,14 @@ struct PopoverContentView: View {
                         .accessibilityLabel("Back")
                         .focused($focus, equals: .back)
                         .accessibilityFocused($voiceFocus, equals: .back)
-                    Text(title).font(BenzoTheme.heading)
+                    Text(title).font(BenzoTheme.heading).lineLimit(1).minimumScaleFactor(0.82)
                         .frame(maxWidth: .infinity)
                         .accessibilityAddTraits(.isHeader)
                 } else {
                     BenzoWordmark()
                     Spacer()
                 }
+                MasterToggleView(viewModel: viewModel).padding(.horizontal, 8)
                 if viewModel.showDiagnostics || viewModel.showHelperSetup {
                     Color.clear.frame(width: 30, height: 30)
                 } else {
@@ -107,13 +115,20 @@ struct PopoverContentView: View {
             case .home: home
             case .power where viewModel.folderIssue != nil:
                 VStack(alignment: .leading, spacing: 14) {
-                    if checkingEarlier && viewModel.folderIssue == .permissions(0o755) {
+                    if earlierRuleReported && viewModel.folderIssue == .permissions(0o755) {
+                        EarlierAccessView()
+                        diagnosticsButton(.primary)
+                        Button("Compare earlier settings again") { earlierRuleReported = false }
+                            .buttonStyle(PaperButton(.link))
+                            .frame(maxWidth: .infinity)
+                    } else if checkingEarlier && viewModel.folderIssue == .permissions(0o755) {
                         ProgressView("Comparing earlier settings…").controlSize(.small)
                         diagnosticsButton(.primary)
                     } else if let earlier, viewModel.folderIssue == .permissions(0o755) {
                         EarlierSettingsView(review: earlier)
                         Button("Keep current settings") {
                             keptCurrent = true
+                            earlierRuleReported = earlier.rule == .legacyRulePresent
                             back()
                         }
                         .buttonStyle(PaperButton())
@@ -135,6 +150,7 @@ struct PopoverContentView: View {
                 }
                 .padding(.vertical, 18)
                 .task(id: viewModel.folderIssue) {
+                    guard !earlierRuleReported else { return }
                     checkingEarlier = true
                     earlier = nil
                     let result = await viewModel.earlierSettings()
@@ -143,7 +159,10 @@ struct PopoverContentView: View {
                         checkingEarlier = false
                     }
                 }
-                .onDisappear { earlier = nil; checkingEarlier = true }
+                .onDisappear {
+                    earlier = nil
+                    checkingEarlier = true
+                }
             case .power, .suggestions, .preview:
                 PowerSettingsView(viewModel: viewModel) {
                     Button(viewModel.hasHelperAccess ? "Manage power access" : "Review power access") {
@@ -234,13 +253,18 @@ struct PopoverContentView: View {
             }
 
             if viewModel.folderIssue != nil {
-                Text(keptCurrent && viewModel.folderIssue == .permissions(0o755)
-                     ? "Benzo kept your settings and backup. Power controls remain locked."
-                     : "Benzo can’t verify its recovery folder. Power controls are locked. Leave existing files in place.")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.bottom, 14)
-                diagnosticsButton(.primary)
-                powerButton(.link).padding(.top, 6)
+                if earlierRuleReported {
+                    Text("Your settings are unchanged. An administrator needs to review the old access rule.")
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 14)
+                    powerButton(.primary)
+                    diagnosticsButton(.link).padding(.top, 6)
+                } else {
+                    Text(keptCurrent ? "Benzo kept your settings and backup. The recovery folder still needs review."
+                                     : "Power is locked until Benzo can verify its recovery folder.")
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 14)
+                    diagnosticsButton(.primary)
+                    powerButton(.link).padding(.top, 6)
+                }
             } else if viewModel.needsRecovery || viewModel.isActive {
                 powerButton(.primary)
                 diagnosticsButton(.link).padding(.top, 6)
@@ -276,7 +300,8 @@ struct PopoverContentView: View {
             if viewModel.controlState == .off { Task { await viewModel.refreshProfiles() } }
         } label: {
             if viewModel.folderIssue != nil {
-                Label(viewModel.folderIssue == .permissions(0o755) ? "Review earlier settings" : "Review folder issue",
+                Label(earlierRuleReported ? "Review old access" :
+                      viewModel.folderIssue == .permissions(0o755) ? "Review earlier settings" : "Review folder issue",
                       systemImage: "exclamationmark.triangle")
             } else {
                 Label(viewModel.needsRecovery ? "Review recovery" : viewModel.isActive ? "Power settings" : "View current settings",

@@ -1,5 +1,21 @@
 # Benzo Open Work
 
+## Power switch and legacy access
+
+- [x] Identify the exact legacy rule boundary and the remaining owner decision.
+- [x] Restore a persistent master control with a neutral locked state and guided preview.
+- [x] Check the switch and administrator handoff with owned fixtures, without publishing or packaging.
+
+### Review
+
+The MacBook confirmed the read-only comparison in c2efc9a. The old file's
+identity and reliance by other administrators remain unknown. See the
+[administrator review](../docs/guided-power-review.md#identify-the-earlier-rule).
+The switch now opens review or requests guarded restoration. An unknown
+state has no thumb position. 220 fallback test bodies passed with Swift
+assertions. Offscreen fixture clicks exercised both directions and the
+locked handoff. Full Xcode, XCTest and installed acceptance remain open.
+
 ## Read-only earlier settings review
 
 - [x] Compare a lone, stable legacy backup on an older 0755 installation in the native popover.

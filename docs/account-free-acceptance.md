@@ -10,6 +10,16 @@ is authorized while the owner is AFK.
 
 ## Recorded observations
 
+### Night Shift c2efc9a · MacBook legacy review, partial
+
+The owner reported that **Review earlier settings** showed six saved keys
+out of seven. All six matched on both AC and Battery. The saved active flag
+was off. Benzo reported the old rule path present. **Keep current settings**
+returned Home with the backup retained message, warning icon and power lock.
+Home lacked the master switch in this build. No successful unlock, rule
+identification, migration, restore or power change was demonstrated.
+The later header switch and access review have only synthetic coverage.
+
 ### December 23, 2026 · Night Shift on MacBook, partial
 
 The owner opened the private **0.5.0 build 3** candidate from

@@ -119,6 +119,60 @@ final class BenzoCoreTests: XCTestCase {
         XCTAssertTrue(harness.login.calls.isEmpty)
     }
 
+    func testSwitchOpensReviewBeforeAccessAndOffRestoresOnlyVerifiedChanges() async throws {
+        let f = FakeDependencies(previousSelection: false)
+        f.helperSetup.readiness = .notInstalled
+        let vm = f.makeViewModel()
+        XCTAssertNil(vm.powerSwitchPosition)
+        await vm.reconcile()
+        XCTAssertEqual(vm.powerSwitchPosition, false)
+        XCTAssertTrue(vm.canUsePowerSwitch)
+        await vm.requestPower(true)
+        XCTAssertEqual(vm.panel, .preview)
+        XCTAssertEqual(vm.powerSwitchPosition, false)
+        XCTAssertFalse(vm.canUsePowerSwitch)
+        XCTAssertNil(f.store.journal)
+        XCTAssertTrue(f.transport.writes.isEmpty)
+        XCTAssertEqual(f.helperSetup.calls, ["refresh"])
+        f.helperSetup.readiness = .ready
+        await vm.refreshHelperReadiness()
+        let review = try XCTUnwrap(vm.presentedReview)
+        await vm.confirmChanges(review)
+        XCTAssertEqual(vm.powerSwitchPosition, true)
+        let writes = f.transport.writes
+        await vm.requestPower(true)
+        XCTAssertEqual(f.transport.writes, writes)
+        vm.showDiagnostics = true
+        await vm.requestPower(false)
+        XCTAssertEqual(f.transport.writes, writes)
+        vm.returnFromDiagnostics()
+        f.transport.values["standby"] = 0
+        await vm.requestPower(false)
+        XCTAssertEqual(vm.powerSwitchPosition, false)
+        XCTAssertEqual(f.transport.values["standby"], 0)
+        XCTAssertEqual(f.transport.values["powernap"], 1)
+        XCTAssertEqual(f.transport.values["womp"], 1)
+        XCTAssertTrue(f.transport.sleepRequests.isEmpty)
+    }
+
+    func testLockedSwitchHasNoPositionAndNeverDispatchesOrRechecks() async {
+        let f = FakeDependencies()
+        f.store.error = RecoveryFolderIssue.permissions(0o755)
+        let vm = f.makeViewModel()
+        await vm.reconcile()
+        let locks = f.store.lockCalls
+        let reads = f.transport.captureCalls
+        XCTAssertNil(vm.powerSwitchPosition)
+        XCTAssertFalse(vm.canUsePowerSwitch)
+        await vm.requestPower(true)
+        await vm.requestPower(false)
+        XCTAssertEqual(f.store.lockCalls, locks)
+        XCTAssertEqual(f.transport.captureCalls, reads)
+        XCTAssertTrue(f.transport.writes.isEmpty)
+        XCTAssertTrue(f.preferences.writes.isEmpty)
+        XCTAssertNil(f.store.journal)
+    }
+
     func testFirstReviewNeedsNoGrantAndAccessAloneNeverApplies() async throws {
         let harness = FakeDependencies(previousSelection: false)
         harness.transport.batteryValues = harness.transport.values

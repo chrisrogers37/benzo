@@ -1,5 +1,11 @@
 # Lessons
 
+## Keep the power switch visible through review and recovery
+Splitting review and confirmation into panels hid the primary control.
+Check Home with a verified session, a fresh Mac and unresolved evidence.
+Keep one control in the header. Show a neutral lock when state is unknown,
+and give a specific next step when keeping current settings leaves a blocker.
+
 ## Application roles are signed metadata, not invented entitlements
 The development artifact passed codesign verification but AMFI rejected native
 launch because of custom role entitlements. Use supported signed Info.plist

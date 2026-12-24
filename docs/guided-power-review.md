@@ -28,6 +28,11 @@ change follows from those differences.
 
 ## Offer a change
 
+Keep the power switch in the header. A settled session can show On or Off.
+During verification or recovery, replace the thumb with progress or a
+lock. Turning on opens review without applying anything. Turning off uses
+the existing guarded restore of the verified session's changes.
+
 Use **Explore suggestions** in a separate area. Explain what each option
 does, why someone might want it and what they could lose. For example, a Mac
 used away from the desk might benefit from fewer network wake requests, while
@@ -105,6 +110,31 @@ explicit consent. Record that as **Current settings accepted**, never as
 **Restored**. Retain the historical bytes, verify the result and rerun the
 existing gates. Until that transition is implemented and tested, keeping the
 current values or changing permissions alone cannot clear `checkLegacy`.
+
+### Identify the earlier rule
+
+The old installers targeted `/private/etc/sudoers.d/benzo`. Both granted
+access to the admin group. The 0.2.0 and 0.2.1 templates named
+`/usr/bin/pmset` directly. The 0.3.0 template named `BENZO_PMSET` with
+sleep and setting patterns. A path observation cannot distinguish either
+template from a custom file. **Remove power access** manages the separate
+`benzo-command` rule. Leave that action alone during this review.
+
+Under **Review old access**, explain why an administrator must identify
+the old rule. Keep Diagnostics available. Follow the
+[legacy boundary](../documentation/planning/tech_debt/benzo-remediation_2026-11-02/02_recovery-engine.md#g3--same-account-recovery-and-explicit-legacy-boundary).
+Only a verified historical installation with a known prior controller,
+settled execution and no other account relying on it can proceed to an
+explicit decision to accept today's observed values. Preserve unknown
+originals as unknown. No power write follows from that decision.
+
+Any later retirement needs separate approval. Preserve the exact rule
+privately, recheck its identity and contents immediately before retirement
+and validate the remaining policy. Preserve the entire original folder
+and backup privately before returning to normal private storage. Require
+fresh admission checks. An unexpected entry, uncertain identity, missing
+consent or failed verification keeps power locked. This is a recovery
+contract. No automatic retirement or archival is implemented.
 
 ## What to test
 

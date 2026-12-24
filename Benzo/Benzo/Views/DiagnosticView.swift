@@ -225,6 +225,23 @@ struct DiagnosticView: View {
     }
 }
 
+struct EarlierAccessView: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Earlier access needs review", systemImage: "lock")
+                .font(BenzoTheme.heading).accessibilityAddTraits(.isHeader)
+            Text("The last check found a file where older Benzo versions granted power access to Mac administrators.")
+            Text(BenzoPaths.sudoers).font(BenzoTheme.mono).textSelection(.enabled)
+            Text("Ask an administrator to identify this rule and confirm no earlier session or other account still relies on it.")
+            PaperRule()
+            Text("Keep your settings and backup").font(BenzoTheme.heading)
+            Text("The file’s contents are unverified. Keep the rule and backup in place until reviewed. Changing folder permissions alone won’t unlock Benzo.")
+                .foregroundColor(BenzoTheme.textMuted)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 struct EarlierSettingsView: View {
     let review: EarlierSettingsReview
 

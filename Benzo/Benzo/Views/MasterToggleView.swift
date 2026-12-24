@@ -1,5 +1,48 @@
 import SwiftUI
 
+/// Pinned in the header so scrolling, an access prompt or a conflict cannot
+/// make the primary control disappear. Unknown has no left/right thumb.
+struct MasterToggleView: View {
+    @ObservedObject var viewModel: BenzoViewModel
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let on = viewModel.powerSwitchPosition {
+                Text(on ? "On" : "Off").accessibilityHidden(true)
+                Toggle("Benzo power", isOn: Binding(
+                    get: { on },
+                    set: { requested in Task { await viewModel.requestPower(requested) } }
+                ))
+                .toggleStyle(.switch)
+                .labelsHidden()
+                .disabled(!viewModel.canUsePowerSwitch)
+                .accessibilityLabel("Benzo power")
+                .accessibilityHint(on ? "Restore the settings Benzo changed." : "Review proposed changes before turning on.")
+                .help(on ? "Turn off and restore Benzo’s changes" : "Preview changes to turn on Benzo")
+            } else {
+                let busy = viewModel.controlState.isBusy
+                Text(busy ? "Wait" : "Locked").accessibilityHidden(true)
+                ZStack {
+                    Capsule().fill(BenzoTheme.subtle)
+                    Capsule().strokeBorder(BenzoTheme.controlBorder)
+                    if busy {
+                        ProgressView().controlSize(.mini)
+                    } else {
+                        Image(systemName: "lock.fill")
+                    }
+                }
+                .frame(width: 40, height: 23)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Benzo power")
+                .accessibilityValue(busy ? viewModel.controlState.title : "Locked. Power state unknown.")
+                .disabled(true)
+            }
+        }
+        .font(BenzoTheme.small.weight(.semibold))
+        .fixedSize()
+    }
+}
+
 struct PowerSettingsView<Access: View>: View {
     @ObservedObject var viewModel: BenzoViewModel
     @ViewBuilder let access: Access
