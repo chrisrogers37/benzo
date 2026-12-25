@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Pinned in the header so scrolling, an access prompt or a conflict cannot
-/// make the primary control disappear. Unknown has no left/right thumb.
+/// The settings session switch stays in the header through review and recovery.
+/// Power access has its own account status. Unknown has no left/right thumb.
 struct MasterToggleView: View {
     @ObservedObject var viewModel: BenzoViewModel
 

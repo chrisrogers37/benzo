@@ -33,6 +33,11 @@ During verification or recovery, replace the thumb with progress or a
 lock. Turning on opens review without applying anything. Turning off uses
 the existing guarded restore of the verified session's changes.
 
+Omit the session switch on **Power access**. The account can retain its
+grant while the session is Off. Show **Access granted**, **Access not
+granted** or **Access unverified** for this account and keep the specific
+reason visible. Show progress while checking or updating access.
+
 Use **Explore suggestions** in a separate area. Explain what each option
 does, why someone might want it and what they could lose. For example, a Mac
 used away from the desk might benefit from fewer network wake requests, while

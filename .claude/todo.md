@@ -1,5 +1,21 @@
 # Benzo Open Work
 
+## Power access status after the 8cc2ca4 MacBook test
+
+- [x] Separate account permission from the settings switch in Power access.
+- [x] Check granted, absent, unverified and pending states with local fakes.
+- [x] Keep the MacBook result attached to 8cc2ca4 and record the UI delta for review.
+
+### Review
+
+The original offscreen Power access screen contained a disabled switch.
+The revised access screens contain none. Done returned to Home with one
+enabled Off switch. The active Power settings view kept its On switch.
+23 targeted Swift assertion bodies passed under the CLT fallback. The
+separate simulation patch passed 127 targeted interaction tests. No
+helper, authorization or settings behavior changed. Include the display
+fix in the next reviewed head, with full Xcode CI pending authorization.
+
 ## Power switch and legacy access
 
 - [x] Identify the exact legacy rule boundary and the remaining owner decision.
@@ -8,13 +24,14 @@
 
 ### Review
 
-The MacBook confirmed the read-only comparison in c2efc9a. The old file's
-identity and reliance by other administrators remain unknown. See the
-[administrator review](../docs/guided-power-review.md#identify-the-earlier-rule).
-The switch now opens review or requests guarded restoration. An unknown
-state has no thumb position. 220 fallback test bodies passed with Swift
-assertions. Offscreen fixture clicks exercised both directions and the
-locked handoff. Full Xcode, XCTest and installed acceptance remain open.
+Chris confirmed the old installation, completed the separate 0.3.0
+recovery and tested 8cc2ca4 on the MacBook. Home, Diagnostics, preview
+and cancellation passed. After account setup he applied Power Nap alone
+on AC and Battery. Switching Off returned both displayed values to On.
+See the [December 25 acceptance record](../docs/account-free-acceptance.md#recorded-observations).
+Access removal remains unconfirmed. No repeat recovery or Power Nap test
+is due. Full Xcode, XCTest, CI packaging and sleep/timer acceptance remain
+open. No publishing or branch delivery is authorized.
 
 ## Read-only earlier settings review
 
@@ -24,9 +41,9 @@ locked handoff. Full Xcode, XCTest and installed acceptance remain open.
 
 ### Review
 
-The six saved values match the MacBook on both reported sources. The old
-rule path remains present and the seventh original is unknown. No power
-write is indicated. A read-only comparison shows matches, differences and
+At the c2efc9a review the six saved values matched on both reported sources.
+The old rule path was present and the seventh original was unknown. No power
+write was indicated. A read-only comparison shows matches, differences and
 unavailable data separately. Keep current settings leaves admission locked.
 The final CLT run passed 218 test bodies and 24 smoke checks. One earlier
 fallback run stopped in an existing asynchronous assertion fixture. Both

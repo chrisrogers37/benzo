@@ -425,6 +425,16 @@ final class BenzoCoreTests: XCTestCase {
         XCTAssertEqual(harness.store.lockCalls, 0)
     }
 
+    func testAccessStatusDistinguishesMissingPermissionFromAnUnverifiedCheck() {
+        XCTAssertEqual(HelperReadiness.checking.title, "Checking access…")
+        for state in [HelperReadiness.notInstalled, .requiresApproval, .needsOwnerAuthorization, .differentAccount] {
+            XCTAssertEqual(state.title, "Access not granted")
+        }
+        for reason in [HelperUnavailableReason.connection, .incompatible, .signingUnavailable, .executionUncertain] {
+            XCTAssertEqual(HelperReadiness.unavailable(reason).title, "Access unverified")
+        }
+    }
+
     func testOneExplicitSetupGrantsAccessAfterReadinessIsConfirmed() async {
         let harness = FakeDependencies()
         harness.helperSetup.readiness = .notInstalled
@@ -437,6 +447,8 @@ final class BenzoCoreTests: XCTestCase {
         XCTAssertNil(harness.store.journal)
         await viewModel.registerHelper()
         XCTAssertEqual(viewModel.helperReadiness, .ready)
+        XCTAssertEqual(viewModel.helperReadiness.title, "Access granted")
+        XCTAssertEqual(viewModel.powerSwitchPosition, false)
         XCTAssertTrue(viewModel.canToggleMaster)
         XCTAssertEqual(harness.helperSetup.calls, ["refresh", "register", "refresh"])
         XCTAssertTrue(harness.transport.writes.isEmpty)
@@ -444,6 +456,8 @@ final class BenzoCoreTests: XCTestCase {
 
         await viewModel.toggleMaster()
         await viewModel.toggleMaster()
+        XCTAssertEqual(viewModel.helperReadiness.title, "Access granted")
+        XCTAssertEqual(viewModel.powerSwitchPosition, false)
         let mayQuit = await viewModel.prepareToQuit()
         XCTAssertTrue(mayQuit)
         XCTAssertEqual(harness.helperSetup.calls.filter { $0 != "refresh" }, ["register"])

@@ -89,7 +89,10 @@ struct PopoverContentView: View {
                     BenzoWordmark()
                     Spacer()
                 }
-                MasterToggleView(viewModel: viewModel).padding(.horizontal, 8)
+                // Account permission persists when the settings session is Off.
+                if !viewModel.showHelperSetup {
+                    MasterToggleView(viewModel: viewModel).padding(.horizontal, 8)
+                }
                 if viewModel.showDiagnostics || viewModel.showHelperSetup {
                     Color.clear.frame(width: 30, height: 30)
                 } else {

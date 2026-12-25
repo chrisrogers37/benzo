@@ -3,8 +3,10 @@
 ## Keep the power switch visible through review and recovery
 Splitting review and confirmation into panels hid the primary control.
 Check Home with a verified session, a fresh Mac and unresolved evidence.
-Keep one control in the header. Show a neutral lock when state is unknown,
-and give a specific next step when keeping current settings leaves a blocker.
+Keep the session switch in the Home and Power settings headers. Show a
+neutral lock when state is unknown. On Power access, a disabled Off switch
+looked like a revoked grant. Show the account permission alone there and
+check the return to Home with the grant intact and the session Off.
 
 ## Application roles are signed metadata, not invented entitlements
 The development artifact passed codesign verification but AMFI rejected native
