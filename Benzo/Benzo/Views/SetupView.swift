@@ -8,41 +8,44 @@ struct SetupView: View {
 
     private var readiness: HelperReadiness { viewModel.helperReadiness }
     private var busy: Bool { viewModel.isRefreshingHelper || viewModel.isPerformingHelperSetup }
+    private var status: HelperReadiness { busy ? .checking : readiness }
     private var initialSetup: Bool {
         readiness == .notInstalled || readiness == .requiresApproval || readiness == .needsOwnerAuthorization
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
-            Image(systemName: readiness == .ready ? "checkmark.shield" : "lock")
-                .font(.system(size: 24)).accessibilityHidden(true)
-            Text(initialSetup ? "One approval for this account" : readiness.title)
-                .font(BenzoTheme.title).tracking(-0.7)
-                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 10) {
+                if status == .checking {
+                    ProgressView().controlSize(.small).frame(width: 34, height: 34).accessibilityHidden(true)
+                } else if case .unavailable = status {
+                    NightShiftSymbol(name: "questionmark.circle")
+                } else {
+                    NightShiftSymbol(name: status == .ready ? "checkmark.shield" : "lock")
+                }
+                Text(viewModel.isPerformingHelperSetup ? "Updating access…" : status.title)
+                    .font(.title3.bold())
+                    .accessibilityAddTraits(.isHeader)
+            }
             if initialSetup {
-                Text("Administrator approval installs a limited command to apply and restore settings and request sleep.")
+                Text("With administrator approval, Benzo installs a limited command to apply and restore power settings and request sleep.")
                 Text("Other programs in this account can also run those commands. Changes affect everyone on this Mac.")
+                    .fontWeight(.medium)
                 Text("You can remove access after restoring your settings.")
                     .foregroundColor(BenzoTheme.textMuted)
-            } else {
-                Text(readiness.message)
+            } else if status != .checking {
+                Text(status.message)
             }
             if viewModel.hasSession && !viewModel.hasHelperAccess {
                 Text(BenzoViewModel.helperRecoveryReason).foregroundColor(BenzoTheme.errorText)
             } else if viewModel.needsRecovery {
                 Text(viewModel.controlState.message)
             }
-            if viewModel.needsSleepAccessUpdate {
-                Text("Update power access to enable Sleep now and its timer.")
+            if status == .ready && viewModel.needsSleepAccessUpdate {
+                Text("Access covers settings only. An administrator can add Sleep Now and the timer. Other programs in this account could then request sleep too.")
             }
             if let error = viewModel.helperSetupError {
                 Text(error).foregroundColor(BenzoTheme.errorText)
-            }
-            if busy {
-                HStack {
-                    ProgressView().controlSize(.small)
-                    Text(viewModel.isPerformingHelperSetup ? "Waiting for power access…" : "Checking power access…")
-                }.accessibilityElement(children: .combine)
             }
             PaperRule()
             if readiness == .ready {
@@ -53,19 +56,24 @@ struct SetupView: View {
             } else {
                 actions
             }
-            Button("Check again") { Task { await viewModel.refreshHelperReadiness() } }
-                .buttonStyle(PaperButton(.link)).disabled(busy)
-            if readiness == .ready {
-                Button("Done", action: onBack).buttonStyle(PaperButton())
-            } else if initialSetup {
+            if initialSetup {
                 Button("Use diagnostics only") {
                     viewModel.showHelperSetup = false
                     viewModel.showDiagnostics = true
                 }
-                .buttonStyle(PaperButton(.link)).disabled(busy)
+                .buttonStyle(PaperButton(.secondary)).disabled(busy)
+            }
+            Button { Task { await viewModel.refreshHelperReadiness() } } label: {
+                Label("Check again", systemImage: "arrow.clockwise")
+            }
+            .buttonStyle(PaperButton(.link)).disabled(busy)
+            .frame(maxWidth: .infinity)
+            if readiness == .ready {
+                Button("Done", action: onBack).buttonStyle(PaperButton(showingManagement ? .secondary : .primary))
             }
         }
-        .lineSpacing(3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .lineSpacing(2)
         .padding(.vertical, 20)
         .onAppear { if viewModel.needsSleepAccessUpdate { showingManagement = true } }
         .onChange(of: viewModel.needsSleepAccessUpdate) { needed in

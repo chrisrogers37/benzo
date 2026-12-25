@@ -6,11 +6,12 @@ struct SleepAssertionsPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text("Awake now").font(BenzoTheme.heading).accessibilityAddTraits(.isHeader)
+                NightShiftSymbol(name: "waveform.path.ecg")
+                Text("Awake now").font(.title3.bold()).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if let observation = model.observation {
                     Text(observation.updatedAt.formatted(date: .omitted, time: .standard))
-                        .font(BenzoTheme.small).foregroundColor(BenzoTheme.textMuted)
+                        .font(BenzoTheme.small).monospacedDigit().foregroundColor(BenzoTheme.textMuted)
                         .accessibilityLabel("Last updated \(observation.updatedAt.formatted(date: .omitted, time: .standard))")
                 }
                 Button(action: model.refresh) {
@@ -30,13 +31,14 @@ struct SleepAssertionsPanel: View {
                 Text("Not checked")
             }
             if model.error != nil {
-                Text(model.failureMessage + (model.observation == nil ? "" : " Last successful observation — stale."))
+                Text(model.failureMessage + (model.observation == nil ? "" : " Showing stale data from the last successful check."))
                     .foregroundColor(BenzoTheme.errorText)
             }
             if let observation = model.observation {
-                Text(summary(observation.value, .idleSleep))
-                Text(summary(observation.value, .systemSleep))
+                Text(model.error == nil ? "Requests to delay sleep" : "Previous requests to delay sleep")
                     .font(BenzoTheme.small).foregroundColor(BenzoTheme.textMuted)
+                ReportLine("Automatic idle sleep", summary(observation.value, .idleSleep))
+                ReportLine("System sleep", summary(observation.value, .systemSleep))
                 DisclosureGroup("Activity details") {
                     VStack(alignment: .leading, spacing: 12) {
                         Text(model.pollingPaused ? "Live refresh paused" : "Updates every 5 seconds while Diagnostics is open.")
@@ -76,24 +78,15 @@ struct SleepAssertionsPanel: View {
     }
 
     private func summary(_ value: SleepAssertions, _ category: SleepAssertionCategory) -> String {
-        let names = value.processes.filter { process in
-            process.assertions.contains { $0.isActive && $0.category == category }
-        }.map(\.displayName)
-        let kind = category == .idleSleep ? "automatic idle sleep" : "system sleep"
-        let stale = model.error != nil
-        guard let first = names.first else {
-            return stale ? "No requests to delay \(kind) were reported." : "No requests to delay \(kind) reported."
-        }
-        if names.count == 1 {
-            return "\(first) \(stale ? "was" : "is") asking macOS to delay \(kind)."
-        }
-        return "\(names.count) processes \(stale ? "were" : "are") asking macOS to delay \(kind)."
+        let owners = value.activeProcesses(in: [category])
+        guard let first = owners.first else { return "None reported" }
+        return owners.count == 1 ? first.displayName : "\(owners.count) processes"
     }
 
     @ViewBuilder
-    private func processGroup(_ value: SleepAssertions, categories: [SleepAssertionCategory], title: String,
+    private func processGroup(_ value: SleepAssertions, categories: Set<SleepAssertionCategory>, title: String,
                               empty: String?, explanation: String? = nil) -> some View {
-        let processes = value.processes.filter { $0.assertions.contains { $0.isActive && categories.contains($0.category) } }
+        let processes = value.activeProcesses(in: categories)
         if !processes.isEmpty || empty != nil {
             VStack(alignment: .leading, spacing: 5) {
                 Text(title).fontWeight(.semibold).accessibilityAddTraits(.isHeader)
@@ -105,25 +98,31 @@ struct SleepAssertionsPanel: View {
                         HStack(alignment: .firstTextBaseline) {
                             Text(process.displayName).fontWeight(.medium)
                             Spacer(minLength: 4)
-                            Text("PID \(process.pid)").font(BenzoTheme.small).foregroundColor(BenzoTheme.textMuted)
+                            Text("PID \(process.pid)").fixedSize().font(BenzoTheme.mono).foregroundColor(BenzoTheme.textMuted)
                         }
-                        ForEach(assertions) { assertion in
-                            Text(assertion.name.isEmpty ? assertion.type : assertion.name)
-                                .foregroundColor(BenzoTheme.textMuted)
-                        }
-                        DisclosureGroup("Assertion details") {
-                            VStack(alignment: .leading, spacing: 4) {
+                        DisclosureGroup {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(process.processName).font(BenzoTheme.mono)
                                 ForEach(assertions) { assertion in
-                                    Text(process.processName)
-                                    Text("\(assertion.type) · \(assertion.id)")
+                                    if !assertion.name.isEmpty { Text(assertion.name) }
+                                    Text("\(assertion.type) · \(assertion.id)").font(BenzoTheme.mono)
                                     ForEach(Array(assertion.details.enumerated()), id: \.offset) { _, detail in Text(detail) }
                                 }
                             }
                             .foregroundColor(BenzoTheme.textMuted)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .textSelection(.enabled)
+                            .textSelection(.enabled).padding(.vertical, 5)
+                        } label: {
+                            if let single = assertions.first, assertions.count == 1,
+                               !single.name.isEmpty, single.name.count <= 34 {
+                                Text(single.name).lineLimit(1).truncationMode(.tail)
+                            } else {
+                                Text(assertions.count == 1 ? "1 request" : "\(assertions.count) requests")
+                            }
                         }
+                        .foregroundColor(BenzoTheme.textMuted)
                         .tint(BenzoTheme.accentControl)
+                        .accessibilityHint("Review details for \(process.displayName), process ID \(process.pid).")
                     }
                 }
             }

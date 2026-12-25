@@ -14,6 +14,7 @@ protocol BackupStoring {
 }
 
 protocol PreferenceStoring {
+    func object(forKey key: String) -> Any?
     func bool(forKey key: String) -> Bool
     func dictionary(forKey key: String) -> [String: Any]?
     func set(_ value: Any?, forKey key: String)
@@ -38,6 +39,7 @@ struct BenzoDependencies {
     let loginItem: any LoginItemClient
     let helperSetup: any HelperSetupClient
     let observePermission: () -> PermissionObservation
+    let readEarlierSettings: () throws -> Data
     let fetchSleepData: () async -> Result<SleepReadPayload, DiagnosticReadError>
     let fetchUSBDevices: () async -> Result<[USBDevice], DiagnosticReadError>
     let readObservedSettings: () async -> Result<[ObservedSetting], DiagnosticReadError>

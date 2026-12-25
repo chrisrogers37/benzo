@@ -10,6 +10,117 @@ is authorized while the owner is AFK.
 
 ## Recorded observations
 
+### December 25, 2026 · Night Shift 8cc2ca4 · MacBook Power Nap round trip passed
+
+Chris opened the private **0.5.0 build 3** candidate from
+`8cc2ca4fbabbe6ca5417cfdeb924acfe41499513`. The verified package identified
+the DMG by SHA-256
+`0417b260a6e94dd2aca35ada5a3736bf9ffe60747eff0423aabcdde6ebfc9ea9`.
+These results come from Chris’s MacBook reports and screenshots of the
+initial read-only visit and subsequent Power Nap test. The running executable
+and installed command were not independently hashed on the MacBook.
+
+After quitting the earlier app normally, Chris completed the one-time
+recovery. The tool reported that it accepted the current settings, verified
+unchanged Battery and AC profiles, archived the 0.3.0 rule, verified the
+remaining policy, retained the original folder and verified private storage.
+The seventh historical value remains unknown. Recovery is complete on this
+MacBook. No repeat inspection or retirement is needed.
+
+| Surface | Observed result |
+| --- | --- |
+| Home and menu · passed | Normal capsule, no legacy warning and a visible **Off** switch beside the ellipsis. The menu showed v0.5.0, Manage power access and Launch at login. |
+| Diagnostics · passed | Off, **No changes recorded**, Sharing/Handoff under idle sleep, no system sleep assertions, and connected devices visible. These observations do not establish a cause for any past wake. |
+| Current settings · passed | The combined AC and Battery view reported Safe Sleep, standby, Power Nap, TCP keep-alive, proximity wake and network wake enabled. Automatic power-off was unreported. |
+| History · displayed, pairing unconfirmed | The Dec 24 9:16 PM sleep and Dec 25 2:58 PM wake appeared separately. The reported wake reason was `EC.RTC/UserActivity Assertion`. Two earlier entries showed 8:35 PM at minute precision. Neither a shared interval nor a duplicate record is established. |
+
+#### Power Nap only · observed on the MacBook
+
+| Step | Observed result |
+| --- | --- |
+| Preview and cancel · passed | Chris opened the proposal from Home and cancelled. The switch returned to **Off**. |
+| Select and review · passed | Three suggestions appeared selected on this Mac. Chris deselected **Disable Network Wake** and **Disable Proximity Wake**, leaving **Disable Power Nap** alone. The preview showed exactly two changes, Power Nap **On → Off** on AC and Battery. |
+| Account setup · observed | Chris approved the native administrator prompt for the local account. Benzo returned to the same proposal with **Apply 2 changes**. Setup alone did not apply the proposal. |
+| Apply · passed | After explicit Apply the switch showed **On**, the menu icon turned pink and Power settings showed **Settings applied** and **Selected settings verified**. Both source rows showed only Power Nap **On → Off**. |
+| Restore · passed | Chris switched Benzo Off. At 3:55 PM ET the switch showed **Off** and Current settings showed Power Nap **On** again for both AC and Battery. Safe Sleep, standby, TCP keep-alive, proximity wake and network wake matched the earlier display. Automatic power-off remained unreported. |
+
+The evidence covers the displayed values only. No separate raw `pmset`
+comparison was made. The initial selection on this account does not establish
+fresh-install defaults. Switching Off restores settings and leaves the
+account grant in place. **Removal of the test grant is unconfirmed.**
+
+#### Power access display issue in 8cc2ca4
+
+The owner saw **Benzo Is Ready** alongside a disabled **Off** switch
+on Power access. That switch described the settings session, which made
+the account grant look disabled. The follow-up removes the switch from
+this screen and labels the account status explicitly. The MacBook test
+above covers 8cc2ca4. The revised screen has only local fixture coverage.
+
+#### Release readiness
+
+This private universal Command Line Tools candidate passed the bounded
+MacBook workflow above. The app and command are ad-hoc signed and
+unnotarized. The DMG is unsigned. No pull request or push workflow runs
+were found for this commit at handoff. Full Xcode builds, unhosted XCTest
+and CI packaging remain open. The private recovery script is separate
+from the app and outside the release artifact.
+
+Sleep Now, timer operation, physical sleep and wake, VoiceOver, other
+setting changes, restore on Quit, relaunch and access removal were not
+demonstrated on this candidate. No further run of the completed Power Nap
+test is requested. Keep the broader checklist below open. For release,
+use the [packaging guide](release-preparation.md) and the
+[sleep and timer checks](sleep-timer.md#verification) on the exact proposed
+distribution artifact with separate authorization.
+
+### Night Shift c2efc9a · MacBook legacy review, partial
+
+The owner reported that **Review earlier settings** showed six saved keys
+out of seven. All six matched on both AC and Battery. The saved active flag
+was off. Benzo reported the old rule path present. **Keep current settings**
+returned Home with the backup retained message, warning icon and power lock.
+Home lacked the master switch in this build. No successful unlock, rule
+identification, migration, restore or power change was demonstrated.
+The subsequent 8cc2ca4 observations above cover the visible header switch.
+
+### December 23, 2026 · Night Shift on MacBook, partial
+
+The owner opened the private **0.5.0 build 3** candidate from
+`e938cdce79a165329e1ff472b658093f35925050`. The following observations come
+from the owner’s MacBook screenshots and feedback. The packaged DMG SHA-256 was
+`d60ea827c271974a7af216e93e86332cb3e90e80691dd02cc559c073080eaa30`.
+The copied executable was not independently hashed on that MacBook. This was
+the ad-hoc Swift Command Line Tools build. Full Xcode and XCTest remain open.
+
+| Surface | Observed result |
+| --- | --- |
+| Menu bar | The capsule with an exclamation mark was legible against the MacBook’s menu bar. |
+| Home and Last change | Home reported an unknown last change, explained the lock and offered Diagnostics. Last change and Recovery folder both reported 0755 for the account’s Benzo folder. The required mode is 0700. Power controls remained locked. |
+| History | Diagnostics displayed a December 23 sleep at 11:23 and wake at 11:33, a reported 9-minute interval, reason `EC.PowerButton/User` and battery from 96% to 96%. The displayed times are minute labels. Exact timestamps and the physical cause were not independently verified. |
+| Awake now | The snapshot showed three idle-sleep prevention processes and no system-sleep assertions. These describe current requests only. |
+
+At 12:35 ET the owner reported that every entry in the original e938cdc package
+manifest passed. The read-only folder check reported account ownership, mode
+0755 and the legacy backup name. It saw no listed modern recovery, execution or
+pending marker names. The check does not open the backup or enumerate every
+entry. The installed copy was not separately verified by that check.
+
+The owner subsequently ran a separate read-only comparison. The only entry
+seen was the earlier snapshot. The saved active flag was off and the old rule
+path was present. All six saved keys matched both Battery and AC power.
+The seventh original is unknown. No difference supports a power write.
+The rule’s contents and effective permissions remain unverified.
+
+**At the time of this test** the directory check failed before reading recovery records.
+Preserve the folder, all records and the current session. An older release kept
+the flat backup after switching off. Its presence establishes neither an active
+settings change nor verified restoration. See the [legacy review](guided-power-review.md#review-an-older-installation).
+No repair, permission change, power operation, physical sleep test or studio
+equipment test was part of this acceptance. No checklist item below is closed by this report.
+
+### November 15, 2026 · Account-free development artifact
+
 On November 15, 2026, the owner exercised source
 `09ce88f285dd73138763a7e5f35b5a0c80f1a392`, version **0.3.0 build 1**, on an
 Apple silicon Mac Mini (`Mac16,10`), macOS **26.1 (25B78)**. This was the

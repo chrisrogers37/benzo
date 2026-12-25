@@ -126,6 +126,103 @@ final class RecoveryStorageTests: XCTestCase {
         }
     }
 
+    func testMissingLeafCreatesPrivateEmptyStorageAndReopensSafely() throws {
+        try withScratch { parent in
+            let directory = parent.appendingPathComponent("Benzo", isDirectory: true)
+            for _ in 0..<2 {
+                let store = makeStore(directory)
+                try store.acquireLock()
+                let attributes = try FileManager.default.attributesOfItem(atPath: directory.path)
+                XCTAssertEqual((attributes[.ownerAccountID] as? NSNumber)?.uint32Value, getuid())
+                XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o700)
+                XCTAssertNil(try store.loadJournal())
+                XCTAssertNil(try store.loadLegacyEvidence())
+            }
+        }
+    }
+
+    func testEarlierComparisonRequiresOnlyOneSafeFileAndNeverCreatesStorage() throws {
+        try withScratch { parent in
+            let fm = FileManager.default
+            let dir = parent.appendingPathComponent("Benzo", isDirectory: true)
+            let store = makeStore(dir)
+            XCTAssertThrowsError(try store.readEarlierSettings())
+            XCTAssertFalse(fm.fileExists(atPath: dir.path))
+            try fm.createDirectory(at: dir, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o755])
+            let backup = dir.appendingPathComponent("original-pmset.json")
+            let data = Data(#"{"values":{"womp":"0"},"capturedAt":123}"#.utf8)
+            try data.write(to: backup)
+            XCTAssertEqual(try store.readEarlierSettings(), data)
+            XCTAssertThrowsError(try store.acquireLock())
+            XCTAssertEqual(try fm.contentsOfDirectory(atPath: dir.path), ["original-pmset.json"])
+            XCTAssertEqual((try fm.attributesOfItem(atPath: dir.path)[.posixPermissions] as? NSNumber)?.intValue, 0o755)
+            for name in ["sleep-intent.json", "recovery.lock", ".benzo-review.tmp", "other"] {
+                let marker = dir.appendingPathComponent(name)
+                try data.write(to: marker)
+                XCTAssertThrowsError(try store.readEarlierSettings())
+                try fm.removeItem(at: marker)
+            }
+            let link = parent.appendingPathComponent("alias")
+            try fm.linkItem(at: backup, to: link)
+            XCTAssertThrowsError(try store.readEarlierSettings())
+            try fm.removeItem(at: link)
+            try fm.moveItem(at: backup, to: link)
+            try fm.createSymbolicLink(at: backup, withDestinationURL: link)
+            XCTAssertThrowsError(try store.readEarlierSettings())
+            XCTAssertEqual(try Data(contentsOf: link), data)
+        }
+    }
+
+    func testNonPrivateFolderIsNotAdoptedEvenWhenEmpty() throws {
+        try withScratch { parent in
+            let directory = parent.appendingPathComponent("Benzo", isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
+                                                   attributes: [.posixPermissions: 0o755])
+            // Include a pending marker and an interrupted write even without a journal.
+            let names: [String?] = [nil, "original-pmset.json", "execution-completion-pending.json", ".benzo-fixture.tmp"]
+            let bytes = Data("existing fixture".utf8)
+            for name in names {
+                let file = name.map { directory.appendingPathComponent($0) }
+                if let file { try bytes.write(to: file) }
+                XCTAssertThrowsError(try makeStore(directory).acquireLock()) { error in
+                    XCTAssertEqual(error as? RecoveryFolderIssue, .permissions(0o755))
+                }
+                let attributes = try FileManager.default.attributesOfItem(atPath: directory.path)
+                XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o755)
+                XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path),
+                               name.map { [$0] } ?? [])
+                if let file {
+                    XCTAssertEqual(try Data(contentsOf: file), bytes)
+                    try FileManager.default.removeItem(at: file)
+                }
+            }
+        }
+    }
+
+    func testLinkedOrReplacedDirectoryCannotBecomeFreshRecoveryStorage() throws {
+        try withScratch { parent in
+            let files = FileManager.default
+            let location = parent.appendingPathComponent("Benzo", isDirectory: true)
+            let original = parent.appendingPathComponent("original", isDirectory: true)
+            try files.createDirectory(at: original, withIntermediateDirectories: false,
+                                      attributes: [.posixPermissions: 0o700])
+            try files.createSymbolicLink(at: location, withDestinationURL: original)
+            XCTAssertThrowsError(try makeStore(location).acquireLock())
+            XCTAssertTrue(try files.contentsOfDirectory(atPath: original.path).isEmpty)
+            try files.removeItem(at: location)
+
+            let store = makeStore(location)
+            try store.acquireLock()
+            let moved = parent.appendingPathComponent("moved", isDirectory: true)
+            try files.moveItem(at: location, to: moved)
+            try files.moveItem(at: original, to: location)
+            XCTAssertThrowsError(try store.acquireLock())
+            XCTAssertThrowsError(try store.loadJournal())
+            XCTAssertTrue(try files.contentsOfDirectory(atPath: location.path).isEmpty)
+            XCTAssertEqual(try files.contentsOfDirectory(atPath: moved.path), ["recovery.lock"])
+        }
+    }
+
     func testLegacyBytesArePreservedAndSymlinkAndUnsafeDirectoryAreRefused() throws {
         try withScratch { directory in
             let store = makeStore(directory)

@@ -81,6 +81,75 @@ final class RecoveryEngineTests: XCTestCase {
             bootID: boot, now: { Date(timeIntervalSince1970: 1000) }, legacyActive: { legacyActive }, legacyRule: { .noLegacyRule })
     }
 
+    func testReviewedChangesUseFreshBaselineAndLeaveUnrelatedEditsAlone() async throws {
+        let store = EngineStore()
+        let transport = EngineTransport([acNap: 1, acWake: 1, batteryNap: 0], profiles: [.ac, .battery])
+        let subject = engine(store, transport)
+        await subject.reconcile()
+        let review = try XCTUnwrap(subject.review(settings: [.disablePowerNap]))
+        XCTAssertEqual(review.rows.map(\.cell), [acNap, batteryNap])
+        XCTAssertEqual(review.changes, [.init(cell: acNap, current: 1, target: 0)])
+        XCTAssertTrue(store.writes.isEmpty)
+        XCTAssertTrue(transport.writes.isEmpty)
+
+        transport.values[acWake] = 0
+        await subject.apply(review: review)
+        XCTAssertEqual(store.journal?.capture.value(for: acWake), 0)
+        XCTAssertEqual(store.journal?.cells.map(\.cell), [acNap])
+        XCTAssertEqual(transport.writes, [CellValue(cell: acNap, value: 0)])
+        transport.values[batteryNap] = 1
+        await subject.restore()
+        XCTAssertEqual(transport.values, [acNap: 1, acWake: 0, batteryNap: 1])
+        XCTAssertEqual(transport.writes.map(\.cell), [acNap, acNap])
+        XCTAssertEqual(subject.state, .off)
+    }
+
+    func testReviewStopsBeforeIntentIfSelectedValueOrSourceChangesOnEitherRead() async throws {
+        for read in [1, 2] {
+            for drift in ["new source", "missing key", "previously matched", "now matches"] {
+                let store = EngineStore()
+                let wake = ManagedCell(profile: .battery, key: .womp)
+                let ups = ManagedCell(profile: .ups, key: .powernap)
+                let transport = EngineTransport([acNap: 1, batteryNap: 0, wake: 1], profiles: [.ac, .battery])
+                let subject = engine(store, transport)
+                await subject.reconcile()
+                let review = try XCTUnwrap(subject.review(settings: [.disablePowerNap]))
+                let changeAt = transport.captureCount + read
+                transport.beforeCapture = { [weak transport] count in
+                    guard let transport, count == changeAt else { return }
+                    switch drift {
+                    case "new source":
+                        transport.profiles.append(.ups)
+                        transport.values[ups] = 1
+                    case "missing key": transport.values[self.batteryNap] = nil
+                    case "previously matched": transport.values[self.batteryNap] = 1
+                    default: transport.values[self.acNap] = 0
+                    }
+                }
+                await subject.apply(review: review)
+                XCTAssertTrue(subject.reviewChanged, drift)
+                XCTAssertEqual(subject.state, .off)
+                XCTAssertNotEqual(review, subject.review(settings: [.disablePowerNap]))
+                XCTAssertTrue(transport.writes.isEmpty)
+                XCTAssertTrue(store.writes.isEmpty)
+                XCTAssertNil(store.fence)
+            }
+        }
+    }
+
+    func testAlreadyMatchingReviewNeverCreatesASessionOrReceipt() async throws {
+        let store = EngineStore(), transport = EngineTransport([acNap: 0])
+        let subject = engine(store, transport)
+        await subject.reconcile()
+        let review = try XCTUnwrap(subject.review(settings: [.disablePowerNap]))
+        XCTAssertTrue(review.changes.isEmpty)
+        await subject.apply(review: review)
+        XCTAssertEqual(subject.state, .off)
+        XCTAssertTrue(transport.writes.isEmpty)
+        XCTAssertTrue(store.writes.isEmpty)
+        XCTAssertNil(store.receipt)
+    }
+
     func testDistinctProfilesOwnOnlyChangedCellsAndRestoreFrozenOriginals() async throws {
         let store = EngineStore(), transport = EngineTransport([acNap: 1, batteryNap: 0], profiles: [.ac, .battery])
         let subject = engine(store, transport)

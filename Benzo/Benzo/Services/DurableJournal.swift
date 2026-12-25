@@ -454,8 +454,7 @@ final class DurableJournal: RecoveryStoring {
         try validateFile(lockFD)
     }
 
-    private func openDirectory() throws {
-        if directoryFD >= 0 { try checkDirectoryIdentity(); return }
+    private func openParent() throws -> Int32 {
         let components = directory.path.split(separator: "/").map(String.init)
         guard !components.isEmpty, !components.contains("."), !components.contains("..") else {
             throw invalid("Recovery storage location is invalid.")
@@ -473,12 +472,20 @@ final class DurableJournal: RecoveryStoring {
                 path += "/" + component
                 try validateParent(ancestor, path: path)
             }
-            let name = components.last!
+            return ancestor
+        } catch { _ = Darwin.close(ancestor); throw error }
+    }
+
+    private func openDirectory() throws {
+        if directoryFD >= 0 { try checkDirectoryIdentity(); return }
+        let ancestor = try openParent()
+        do {
+            let name = directory.lastPathComponent
             var created = false
             if mkdirat(ancestor, name, mode_t(0o700)) == 0 { created = true }
             else if errno != EEXIST { throw invalid("Private recovery storage could not be created.") }
             let fd = openat(ancestor, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-            guard fd >= 0 else { throw invalid("Recovery storage is not a safe directory.") }
+            guard fd >= 0 else { throw RecoveryFolderIssue.inaccessible }
             do {
                 try validateDirectory(fd)
                 if created { try syncDirectory(ancestor) }
@@ -501,10 +508,11 @@ final class DurableJournal: RecoveryStoring {
 
     private func validateDirectory(_ fd: Int32) throws {
         var info = stat()
-        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR,
-              info.st_uid == uid, (info.st_mode & 0o7777) == 0o700 else {
-            throw invalid("Recovery storage must be an account-owned private directory.")
-        }
+        guard fstat(fd, &info) == 0 else { throw RecoveryFolderIssue.inaccessible }
+        guard (info.st_mode & S_IFMT) == S_IFDIR else { throw RecoveryFolderIssue.unexpectedType }
+        guard info.st_uid == uid else { throw RecoveryFolderIssue.differentOwner }
+        let mode = info.st_mode & 0o7777
+        guard mode == 0o700 else { throw RecoveryFolderIssue.permissions(mode) }
     }
 
     private func checkDirectoryIdentity() throws {
@@ -529,6 +537,11 @@ final class DurableJournal: RecoveryStoring {
     }
 
     private func readFile(_ name: String) throws -> Data? {
+        try checkedRead(name, in: directoryFD, validate: validateFile)
+    }
+
+    private func checkedRead(_ name: String, in directoryFD: Int32,
+                             validate: (Int32) throws -> Void) throws -> Data? {
         let fd = openat(directoryFD, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard fd >= 0 else {
             if errno == ENOENT { return nil }
@@ -536,7 +549,7 @@ final class DurableJournal: RecoveryStoring {
         }
         var isOpen = true
         defer { if isOpen { _ = Darwin.close(fd) } }
-        try validateFile(fd)
+        try validate(fd)
         var original = stat()
         guard fstat(fd, &original) == 0 else { throw invalid("Recovery evidence metadata is unavailable.") }
         var data = Data()
@@ -561,32 +574,39 @@ final class DurableJournal: RecoveryStoring {
               original.st_ctimespec.tv_nsec == after.st_ctimespec.tv_nsec else {
             throw invalid("Recovery evidence changed while being read.")
         }
-        try validateFile(fd)
+        try validate(fd)
         isOpen = false
         try checkedClose(fd)
         return data
     }
 
     private func rejectTemporaryEvidence() throws {
+        try inspectEntries(in: directoryFD) { name in
+            if name.hasPrefix(".benzo-") {
+                throw invalid("An interrupted persistence operation needs recovery. Temporary evidence was preserved.")
+            }
+        }
+    }
+
+    private func inspectEntries(in directoryFD: Int32, check: (String) throws -> Void) throws {
         let scanFD = openat(directoryFD, ".", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard scanFD >= 0 else { throw invalid("Recovery generations could not be inspected.") }
         guard let stream = fdopendir(scanFD) else {
             _ = Darwin.close(scanFD)
             throw invalid("Recovery generations could not be inspected.")
         }
-        var found = false
         errno = 0
         while let entry = readdir(stream) {
             let name = withUnsafePointer(to: &entry.pointee.d_name) { ptr in
                 ptr.withMemoryRebound(to: CChar.self, capacity: Int(entry.pointee.d_namlen) + 1) { String(cString: $0) }
             }
-            if name.hasPrefix(".benzo-") { found = true }
+            do { try check(name) }
+            catch { closedir(stream); throw error }
             errno = 0
         }
         let readError = errno
         let closeResult = closedir(stream)
         guard readError == 0, closeResult == 0 else { throw invalid("Recovery generations could not be inspected completely.") }
-        guard !found else { throw invalid("An interrupted persistence operation needs recovery. Temporary evidence was preserved.") }
     }
 
     private func write(_ data: Data, named name: String, renameBoundary: PersistenceBoundary = .rename) throws {
@@ -640,4 +660,68 @@ final class DurableJournal: RecoveryStoring {
     }
 
     private func invalid(_ message: String) -> RecoveryEvidenceError { .invalid(message) }
+}
+
+extension DurableJournal {
+    /// A historical file in a nonprivate directory is only a comparison hint.
+    /// Never open the store, acquire a lock or use these bytes for restoration.
+    func readEarlierSettings() throws -> Data {
+        let unsafe = invalid("The earlier backup could not be isolated for comparison.")
+        guard uid == getuid(), directory.isFileURL, directory.path.hasPrefix("/"),
+              directory.lastPathComponent == BenzoPaths.supportDirectory else { throw unsafe }
+        let parent = try openParent()
+        defer { Darwin.close(parent) }
+        let fd = openat(parent, directory.lastPathComponent, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { throw unsafe }
+        defer { Darwin.close(fd) }
+
+        func requireSimpleAccess(_ descriptor: Int32) throws {
+            if let acl = acl_get_fd_np(descriptor, ACL_TYPE_EXTENDED) {
+                acl_free(UnsafeMutableRawPointer(acl))
+                throw unsafe
+            }
+            guard errno == ENOENT, let security = filesec_init() else { throw unsafe }
+            defer { filesec_free(security) }
+            var info = stat(), present: Int32 = -1
+            guard fstatx_np(descriptor, &info, security) == 0,
+                  filesec_query_property(security, FILESEC_ACL, &present) == 0, present == 0 else { throw unsafe }
+        }
+
+        func inspect() throws -> stat {
+            var info = stat()
+            guard fstat(fd, &info) == 0, info.st_uid == uid,
+                  info.st_mode & S_IFMT == S_IFDIR, info.st_mode & 0o7777 == 0o755 else { throw unsafe }
+            try requireSimpleAccess(fd)
+            var found = false
+            try inspectEntries(in: fd) { name in
+                if name == "." || name == ".." { return }
+                guard name == legacyName, !found else { throw unsafe }
+                found = true
+            }
+            guard found else { throw unsafe }
+            return info
+        }
+
+        let original = try inspect()
+        var file = stat()
+        guard fstatat(fd, legacyName, &file, AT_SYMLINK_NOFOLLOW) == 0,
+              file.st_mode & S_IFMT == S_IFREG, file.st_uid == uid, file.st_nlink == 1 else { throw unsafe }
+        let data = try checkedRead(legacyName, in: fd) { opened in
+            var info = stat()
+            guard fstat(opened, &info) == 0, info.st_dev == file.st_dev, info.st_ino == file.st_ino,
+                  info.st_mode & S_IFMT == S_IFREG, info.st_uid == self.uid, info.st_nlink == 1,
+                  info.st_mode & 0o7133 == 0, info.st_size > 0, info.st_size <= 65_536 else { throw unsafe }
+            try requireSimpleAccess(opened)
+        }
+        let after = try inspect()
+        let fresh = try openParent()
+        defer { Darwin.close(fresh) }
+        var named = stat()
+        guard let data, data.count <= 65_536,
+              fstatat(fresh, directory.lastPathComponent, &named, AT_SYMLINK_NOFOLLOW) == 0,
+              named.st_dev == original.st_dev, named.st_ino == original.st_ino,
+              after.st_ctimespec.tv_sec == original.st_ctimespec.tv_sec,
+              after.st_ctimespec.tv_nsec == original.st_ctimespec.tv_nsec else { throw unsafe }
+        return data
+    }
 }

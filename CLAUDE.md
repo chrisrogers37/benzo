@@ -110,6 +110,8 @@ Casks/benzo.rb                   — Homebrew cask formula
 
 ### Key Principles
 
+- **Power settings direction.** Follow the [guided power review](docs/guided-power-review.md) for future work. Read each actual power source at app startup. Recommendations are optional and differences from them are normal. Preview the exact requested changes, recapture before writing, verify readback and restore only owned changes. Keep Diagnostics available without power access.
+
 - **Sleep observations**: Diagnostics polls the bounded unprivileged assertion reader only while visible. Failed refreshes retain explicitly stale observations; close discards process data. An unsettled child pauses further reads for the app session. This reader never changes sleep admission or power settings. See `docs/live-sleep-assertions.md`.
 
 - **Mockup sync**: Any UI or behavioral change to the native app must also be reflected in `src/landing/NativeAppDemo.jsx`, `src/demo/useBenzoDemo.js` and `src/design/appPresentation.js`. `BenzoLanding` owns the single state. Preserve historical `BenzoHybrid`/`BenzoMockup` sources, reducer and tests.

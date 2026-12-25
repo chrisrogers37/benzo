@@ -60,8 +60,19 @@ final class BenzoViewModel: ObservableObject {
     @Published private(set) var supportsSleep = false
     @Published var errorMessage: String?
 
-    enum Panel { case home, power, lastChange }
-    @Published var panel: Panel = .home
+    enum Panel { case home, power, suggestions, preview, lastChange }
+    @Published private(set) var reviewChanged = false
+    @Published private(set) var lockedStartupReading: ProfileReading?
+    // Freeze the exact proposal while the user reads it, including a detour
+    // through access setup. A wake or other refresh must not replace it in place.
+    private(set) var presentedReview: PowerReview?
+    @Published var panel: Panel = .home {
+        didSet {
+            guard oldValue != panel else { return }
+            presentedReview = panel == .preview ? proposedReview : nil
+            if panel != .suggestions { reviewChanged = false }
+        }
+    }
     // Only the most recent sleep entry may return to Home. Discard the rest of
     // the report on Back and discard this entry when the popover closes.
     @Published private(set) var lastSleep: SleepSession?
@@ -99,7 +110,15 @@ final class BenzoViewModel: ObservableObject {
         dependencies.coordinator.onChange = { [weak self] in self?.publishControlState() }
         publishControlState()
         if startupPolicy == .automatic {
-            startupTask = Task { [weak self] in await self?.reconcile() }
+            startupTask = Task { [weak self] in
+                guard let self else { return }
+                await self.reconcile()
+                // The folder guard can stop admission before the first profile read.
+                // Keep this observation strictly separate from recovery and proposals.
+                if self.needsRecovery && self.profiles == nil {
+                    self.lockedStartupReading = try? await self.readProfiles()
+                }
+            }
         }
     }
 
@@ -108,6 +127,36 @@ final class BenzoViewModel: ObservableObject {
     var isSelectionEditBlocked: Bool { controlState != .off || dependencies.coordinator.admitted || isPreparingToQuit }
     var activeCount: Int { frozenSettings?.count ?? selectedSettings.count }
     var hasHelperAccess: Bool { helperReadiness == .ready && !isPerformingHelperSetup && !isPreparingToQuit }
+    // A pending operation or recovery issue has no safe two-position value.
+    var powerSwitchPosition: Bool? {
+        switch controlState {
+        case .off: return false
+        case .activeVerified: return true
+        case .checking, .applying, .restoring, .recoveryRequired: return nil
+        }
+    }
+
+    var canUsePowerSwitch: Bool {
+        guard !showHelperSetup, !showDiagnostics, panel == .home || panel == .power,
+              !isPreparingToQuit, !isPerformingHelperSetup, !sleepRequestInFlight,
+              !dependencies.coordinator.admitted, let on = powerSwitchPosition else { return false }
+        return on ? canRestore : !hasSession && !executionUncertain
+    }
+
+    func requestPower(_ on: Bool) async {
+        guard canUsePowerSwitch, powerSwitchPosition == !on else { return }
+        if !on {
+            await revertToDefaults()
+            return
+        }
+        // Turning on starts review. Only the confirmation button can apply.
+        let origin = panel
+        await refreshProfiles()
+        guard canUsePowerSwitch, panel == origin, controlState == .off else { return }
+        if profiles == nil { panel = .power }
+        else { panel = proposedReview == nil ? .suggestions : .preview }
+    }
+
     var canToggleMaster: Bool {
         !dependencies.coordinator.admitted && !sleepRequestInFlight && hasHelperAccess &&
             ((controlState == .off && activeCount > 0) || isActive)
@@ -123,7 +172,7 @@ final class BenzoViewModel: ObservableObject {
         (helperReadiness == .ready || helperReadiness == .unavailable(.incompatible)) && canChangeHelperInstallation
     }
     var canBeginHelperSetup: Bool {
-        !dependencies.coordinator.admitted && !isPerformingHelperSetup && !isRefreshingHelper && !isPreparingToQuit
+        folderIssue == nil && !dependencies.coordinator.admitted && !isPerformingHelperSetup && !isRefreshingHelper && !isPreparingToQuit
     }
     private var canChangeHelperInstallation: Bool {
         canBeginHelperSetup && controlState == .off && !hasSession && !executionUncertain && !sleepRequestInFlight
@@ -279,21 +328,47 @@ final class BenzoViewModel: ObservableObject {
         return true
     }
 
-    func toggleMaster() async {
-        selectionAlreadyMatched = false
-        cancelScheduledSleep()
+    // Called only from the folder review. No admission, preference write,
+    // privileged command, or mutation of the proposed settings.
+    func earlierSettings() async -> EarlierSettingsReview? {
+        guard folderIssue == .permissions(0o755), !hasSession, !executionUncertain,
+              let reading = try? await readProfiles(), !Task.isCancelled,
+              folderIssue == .permissions(0o755), !hasSession, !executionUncertain,
+              let data = try? dependencies.readEarlierSettings() else { return nil }
+        let flag = dependencies.preferences.object(forKey: BenzoPreferenceKey.isActive) as? NSNumber
+        let active = flag.flatMap { CFGetTypeID($0) == CFBooleanGetTypeID() ? $0.boolValue : nil }
+        return EarlierSettingsReview(data: data, reading: reading, active: active,
+                                     rule: dependencies.observePermission())
+    }
+
+    var profiles: ProfileReading? { dependencies.coordinator.observedProfiles }
+    func refreshProfiles() async { await dependencies.coordinator.refreshProfiles() }
+    var proposedReview: PowerReview? { dependencies.coordinator.review(settings: selectedSettings) }
+    func readProfiles() async throws -> ProfileReading { try await dependencies.coordinator.readProfiles() }
+
+    // The app can only apply a reviewed proposal. Restoring an active session
+    // is a separate action so a delayed click can never reverse its meaning.
+    func confirmChanges(_ reviewed: PowerReview) async {
+        guard panel == .preview, reviewed == presentedReview,
+              controlState == .off, !dependencies.coordinator.admitted,
+              !sleepRequestInFlight, !showHelperSetup, requireHelperAccess() else { return }
         errorMessage = nil
-        guard requireHelperAccess() else { return }
-        if sleepAdmissionInProgress || dependencies.coordinator.sleepRequestInFlight {
-            await dependencies.coordinator.waitUntilIdle()
-            guard requireHelperAccess() else { return }
+        guard reviewed == proposedReview else { return requestNewReview() }
+        guard !reviewed.changes.isEmpty else {
+            await reconcile()
+            selectionAlreadyMatched = controlState == .off && reviewed == proposedReview
+            return
         }
-        if isActive { await dependencies.coordinator.restore() }
-        else if controlState == .off {
-            await dependencies.coordinator.apply(settings: selectedSettings)
-            selectionAlreadyMatched = dependencies.coordinator.selectionAlreadyMatched
+        await dependencies.coordinator.apply(review: reviewed)
+        if panel == .preview && dependencies.coordinator.reviewChanged && controlState == .off {
+            requestNewReview()
         }
         await refreshHelperReadiness()
+    }
+
+    private func requestNewReview() {
+        panel = .suggestions
+        reviewChanged = true
     }
 
     func toggleSetting(_ setting: SleepSetting) {
@@ -307,6 +382,7 @@ final class BenzoViewModel: ObservableObject {
             return
         }
         selectionAlreadyMatched = false
+        reviewChanged = false
         settingStates[setting] = !(settingStates[setting] ?? false)
         dependencies.preferences.set(Dictionary(uniqueKeysWithValues: settingStates.map { ($0.key.rawValue, $0.value) }),
                                      forKey: BenzoPreferenceKey.settingStates)
@@ -359,6 +435,9 @@ final class BenzoViewModel: ObservableObject {
     // AppKit owns the terminateLater / Retry / Stay Open / Quit Anyway decision.
     func quit() { dependencies.terminate() }
 
+    var folderIssue: RecoveryFolderIssue? { dependencies.coordinator.folderIssue }
+    var changeStatus: String { folderIssue == nil ? settingsSessionSummary.status : "Unknown" }
+
     var needsRecovery: Bool {
         if case .recoveryRequired = controlState { return true }
         return false
@@ -366,7 +445,9 @@ final class BenzoViewModel: ObservableObject {
 
     func preparePopover(diagnostics: Bool) {
         showHelperSetup = false
-        panel = (isActive || needsRecovery || hasSession) ? .power : .home
+        // If the folder failed validation before we could read any session,
+        // show the locked status and read-only Diagnostics on the welcome screen.
+        panel = (isActive || hasSession || (needsRecovery && folderIssue == nil)) ? .power : .home
         showDiagnostics = diagnostics
     }
 
@@ -435,7 +516,10 @@ final class BenzoViewModel: ObservableObject {
 
     private func publishControlState() {
         controlState = dependencies.coordinator.state
-        if needsRecovery || isActive { panel = .power }
+        if isActive || (needsRecovery && (folderIssue == nil || dependencies.coordinator.hasSession ||
+                                          panel == .suggestions || panel == .preview)) {
+            panel = .power
+        }
         conflicts = dependencies.coordinator.conflicts
         unavailableSettings = dependencies.coordinator.unavailable
         executionUncertain = dependencies.coordinator.executionUncertain
@@ -444,6 +528,10 @@ final class BenzoViewModel: ObservableObject {
         capturedAt = dependencies.coordinator.capturedAt
         settingsSessionSummary = dependencies.coordinator.settingsSessionSummary
         sleepRequestInFlight = sleepAdmissionInProgress || dependencies.coordinator.sleepRequestInFlight
+        if panel == .preview, controlState == .off, !dependencies.coordinator.admitted,
+           presentedReview != proposedReview {
+            requestNewReview()
+        }
         if controlState == .applying { timerCanceled = false }
         if !sleepEligibility && !sleepAdmissionInProgress { cancelScheduledSleep() }
         onStateChange?(controlState)
@@ -457,4 +545,51 @@ final class BenzoViewModel: ObservableObject {
             errorMessage = "Failed to update launch at login: \(error.localizedDescription)"
         }
     }
+}
+
+/// Untrusted, display-only history. No source identity or change ownership is
+/// available in the older flat format, even when every comparable value matches.
+struct EarlierSettingsReview {
+    let saved: [ManagedKey: Int]
+    let reading: ProfileReading
+    let active: Bool?
+    let rule: PermissionObservation
+
+    init?(data: Data, reading: ProfileReading, active: Bool?, rule: PermissionObservation) {
+        struct Flat: Decodable { let values: [String: String]; let capturedAt: Double }
+        guard data.count <= 65_536, let backup = try? JSONDecoder().decode(Flat.self, from: data),
+              backup.capturedAt.isFinite, backup.capturedAt >= 0 else { return nil }
+        // A decoder can collapse duplicate object keys. Count all structural
+        // separators outside JSON strings, including unknown outer fields.
+        var fields = 0, quoted = false, escaped = false
+        for byte in data {
+            if escaped { escaped = false }
+            else if quoted && byte == 92 { escaped = true }
+            else if byte == 34 { quoted.toggle() }
+            else if !quoted && byte == 58 { fields += 1 }
+        }
+        guard fields == backup.values.count + 2 else { return nil }
+        var values: [ManagedKey: Int] = [:]
+        for key in ManagedKey.allCases {
+            guard let raw = backup.values[key.rawValue] else { continue }
+            guard let value = Int(raw), String(value) == raw, key.isValid(value) else { return nil }
+            values[key] = value
+        }
+        guard !values.isEmpty else { return nil }
+        self.saved = values
+        self.reading = reading
+        self.active = active
+        self.rule = rule
+    }
+
+    func comparable(_ source: PowerProfile) -> Int {
+        saved.keys.filter { reading.snapshot.value(for: .init(profile: source, key: $0)) != nil }.count
+    }
+
+    func matches(_ source: PowerProfile) -> Int {
+        saved.filter { reading.snapshot.value(for: .init(profile: source, key: $0.key)) == $0.value }.count
+    }
+
+    var allSavedMatch: Bool { reading.snapshot.profiles.allSatisfy { matches($0) == saved.count } }
+    var hasDifferences: Bool { reading.snapshot.profiles.contains { matches($0) < comparable($0) } }
 }

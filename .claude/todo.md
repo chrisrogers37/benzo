@@ -1,5 +1,151 @@
 # Benzo Open Work
 
+## Power access status after the 8cc2ca4 MacBook test
+
+- [x] Separate account permission from the settings switch in Power access.
+- [x] Check granted, absent, unverified and pending states with local fakes.
+- [x] Keep the MacBook result attached to 8cc2ca4 and record the UI delta for review.
+
+### Review
+
+The original offscreen Power access screen contained a disabled switch.
+The revised access screens contain none. Done returned to Home with one
+enabled Off switch. The active Power settings view kept its On switch.
+23 targeted Swift assertion bodies passed under the CLT fallback. The
+separate simulation patch passed 127 targeted interaction tests. No
+helper, authorization or settings behavior changed. Include the display
+fix in the next reviewed head, with full Xcode CI pending authorization.
+
+## Power switch and legacy access
+
+- [x] Identify the exact legacy rule boundary and the remaining owner decision.
+- [x] Restore a persistent master control with a neutral locked state and guided preview.
+- [x] Check the switch and administrator handoff with owned fixtures, without publishing or packaging.
+
+### Review
+
+Chris confirmed the old installation, completed the separate 0.3.0
+recovery and tested 8cc2ca4 on the MacBook. Home, Diagnostics, preview
+and cancellation passed. After account setup he applied Power Nap alone
+on AC and Battery. Switching Off returned both displayed values to On.
+See the [December 25 acceptance record](../docs/account-free-acceptance.md#recorded-observations).
+Access removal remains unconfirmed. No repeat recovery or Power Nap test
+is due. Full Xcode, XCTest, CI packaging and sleep/timer acceptance remain
+open. No publishing or branch delivery is authorized.
+
+## Read-only earlier settings review
+
+- [x] Compare a lone, stable legacy backup on an older 0755 installation in the native popover.
+- [x] Preserve incomplete evidence, old access and all current power values. Keep admission locked.
+- [x] Exercise file and profile fixtures. Keep final DMG verification evidence with the private build.
+
+### Review
+
+At the c2efc9a review the six saved values matched on both reported sources.
+The old rule path was present and the seventh original was unknown. No power
+write was indicated. A read-only comparison shows matches, differences and
+unavailable data separately. Keep current settings leaves admission locked.
+The final CLT run passed 218 test bodies and 24 smoke checks. One earlier
+fallback run stopped in an existing asynchronous assertion fixture. Both
+subsequent runs passed. No XCTest or hardware acceptance is implied.
+
+## Guided power review · local native candidate
+
+- [x] Use managed values from the existing profile reader and keep Diagnostics independent of storage.
+- [x] Put observation, optional suggestions and confirmation in separate views. No changes on navigation.
+- [x] Compare the reviewed scope with fresh selected values before writing and preserve recovery checks.
+- [x] Exercise distinct sources, changed or missing settings and restoration using injected fixtures. Review native renders.
+
+### Review
+
+A clean selection starts with Power Nap and network wake as suggestions.
+An older saved selection stays editable. Current readings come only from macOS.
+The review freezes both changed and matching values on each reported source.
+A canceled or stale preview cannot authorize a write. A no-op leaves the last
+real change intact. Storage failures keep recovery and proposals locked, with
+a separate read-only startup snapshot and Diagnostics still available.
+
+Swift 6.2 on the Command Line Tools linked arm64 macOS 13 debug and optimized
+app and command targets. The fallback runner passed 215 test bodies and
+24 smoke assertions. The offscreen renderer captured 25 synthetic views,
+including clicks through both Keep and Apply with fake values. Full Xcode,
+XCTest, keyboard and VoiceOver, and hardware acceptance remain open.
+No installer, installed app, site, power control or existing recovery file
+changed. Legacy migration remains outside this local candidate.
+
+## Current settings and legacy review
+
+- [x] Record the MacBook marker result and trace what the older backup proves.
+- [x] Verify a single read-only developer check on offline fixtures.
+- [x] Document ordinary startup, voluntary preview, recovery and verification in the product and contributor guidance.
+
+### Review
+
+The owner’s e938cdc check found an account-owned 0755 folder and the legacy
+backup name. No listed modern or pending marker names were seen. The flat
+snapshot and saved active flag cannot establish per-source ownership.
+The one-time private developer comparison passed 29 offline fixture checks.
+No MacBook data was read here. The [guided review](../docs/guided-power-review.md)
+is a design for future implementation. The app, website and package remain
+unchanged. The next evidence is the short MacBook comparison report.
+
+## MacBook recovery investigation after e938cdc
+
+- [x] Record the owner’s partial MacBook checks separately from fixture evidence.
+- [x] Compare tagged backup paths with current first-run behavior under isolated creation masks.
+- [x] Test that existing evidence, links and directory replacements cannot silently become fresh state.
+- [x] Document the read-only decision path while the MacBook marker summary is outstanding.
+
+### Evidence
+
+The owner verified the warning icon, unknown status, locked controls and a
+parsed sleep report on e938cdc. See [MacBook observations](../docs/account-free-acceptance.md).
+The old backup lookup produced an empty 0755 folder under mask 022 in an
+isolated reproduction. That result cannot identify the MacBook folder’s creator.
+The current code created 0700 on a missing leaf. The fallback harness passed
+181 test bodies under both 022 and 077, including link, replacement, pending
+marker and temporary write fixtures. These are Swift assertions without XCTest.
+No production change or replacement build. The metadata summary omits lock
+and temporary files. Even three negative fields require further inspection
+before proposing any permission change.
+
+## MacBook follow-up on df93622
+
+- [x] Trace the directory refusal and login check without reading host state. Retain every storage guard and the recovery interlock.
+- [x] Explain unknown state on opening and in Last change. Keep the capsule plus a template warning and expose Diagnostics.
+- [x] Preserve USB reports and tuck long assertions and raw settings into disclosures.
+- [x] Check fresh and preexisting folders with isolated fixtures. Exercise sleep log variants, failure and pairing boundaries.
+- [x] Review rendered panels and compile the production targets. Keep image verification with the private candidate.
+
+### Local review of the MacBook follow-up
+
+The app and command linked under Swift 6.2. The fallback harness passed 180 test
+methods with Swift assertions, 24 smoke checks and 72 stub packaging checks.
+Offscreen fixtures cover the revised warning, unknown history, four process
+owners, long assertion detail, device requirements and read-only settings.
+A missing leaf created private storage. Existing 0755 folders with and without
+legacy evidence were refused without changes. Neither the MacBook folder nor
+its log was inspected. See the private build evidence for mounted verification.
+Full Xcode, XCTest and hardware acceptance remain open.
+
+## Native Night Shift follow-up
+
+- [x] Check main at #114, direction C, #113 and the native permission, data and recovery boundaries.
+- [x] Render the current SwiftUI panels from manual-start fakes.
+- [x] Bring the approved cover and type into the popover. Retain the capsule and existing actions.
+- [x] Check timer, diagnostics, access and recovery for keyboard use, readable evidence and stable layout.
+- [x] Compare light, dark, short and long fixtures, run available native and packaging checks, and prepare a local review.
+
+### Local review
+
+Swift 6.2 linked both arm64 targets with and without optimization. An isolated
+harness ran 161 test methods using Swift assertions plus 24 smoke checks.
+All 72 packaging checks used stubs. Offscreen SwiftUI fixtures covered 45 paired
+states, timer selection and cancellation, Escape, Diagnostics and deferral.
+Full Xcode, XCTest, a real DMG, installed keyboard and VoiceOver behavior,
+permissions and physical sleep remain unverified. The site and its first-launch
+capture stay at #114 for this native-only review.
+
 ## Live sleep assertions — November 16, 2026
 
 - [x] Isolate from primary and sibling work; retain read-only host boundaries.

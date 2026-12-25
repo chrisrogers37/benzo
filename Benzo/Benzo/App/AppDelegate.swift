@@ -58,6 +58,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             loginItem: LiveLoginItemClient(),
             helperSetup: helper,
             observePermission: observePermission,
+            readEarlierSettings: {
+                guard let journal = store as? DurableJournal else {
+                    throw RecoveryEvidenceError.invalid("No verified account storage.")
+                }
+                return try journal.readEarlierSettings()
+            },
             fetchSleepData: { await diagnostics.fetchSleepData() },
             fetchUSBDevices: { await diagnostics.fetchUSBDevices() },
             readObservedSettings: { await diagnostics.readObservedSettings() },
@@ -83,7 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             updateIcon(state: viewModel.controlState)
             button.action = #selector(togglePopover)
             button.target = self
-            button.setAccessibilityHelp("Open Benzo sleep controls. Diagnostics are available inside the panel.")
+            button.setAccessibilityHelp("Open Benzo sleep controls. Option-click to open Diagnostics directly.")
         }
 
         let contentView = PopoverContentView(viewModel: viewModel, updates: updateViewModel, sleepAssertions: sleepAssertions,
@@ -144,8 +150,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 application.reply(toApplicationShouldTerminate: false)
                 return
             }
-            alert.messageText = "Benzo could not finish restoring settings."
-            alert.informativeText = "\(viewModel.controlState.message)\n\nSettings may remain changed. Quit Anyway preserves the recovery evidence for the next launch."
+            if viewModel.folderIssue != nil && !viewModel.hasSession {
+                alert.messageText = "Benzo couldn’t verify earlier changes."
+                alert.informativeText = "\(viewModel.controlState.message)\n\nQuit Anyway leaves the folder and its contents in place. It won’t mark anything restored."
+            } else {
+                alert.messageText = "Benzo could not finish restoring settings."
+                alert.informativeText = "\(viewModel.controlState.message)\n\nSettings may remain changed. Quit Anyway preserves the recovery evidence for the next launch."
+            }
             alert.addButton(withTitle: "Retry")
             alert.addButton(withTitle: "Stay Open")
             alert.addButton(withTitle: "Quit Anyway")
@@ -173,50 +184,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func updateIcon(state: ControlState) {
         guard let button = statusItem?.button else { return }
-        button.setAccessibilityLabel("Benzo: \(state.title)")
-        button.toolTip = "\(state.title). \(state.message)"
-        if state.isBusy || { if case .recoveryRequired = state { return true }; return false }() {
-            let symbol = state.isBusy ? "hourglass" : "exclamationmark.triangle.fill"
-            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: state.title)
-            button.contentTintColor = state.isBusy ? .secondaryLabelColor : .systemOrange
-            return
-        }
+        let title = viewModel.folderIssue == nil ? state.title : "Recovery folder warning"
+        button.setAccessibilityLabel("Benzo: \(title)")
+        button.toolTip = "\(title). \(state.message)"
+        // AppKit follows the menu bar appearance, which can differ from the app.
         button.contentTintColor = nil
-        let active = state.isActive
-        let pink = NSColor(red: 212/255, green: 116/255, blue: 156/255, alpha: 1)
-
-        let size = NSSize(width: 28, height: 22)
-        let image = NSImage(size: size, flipped: false) { rect in
-            let pillRect = NSRect(x: 4, y: 5, width: 20, height: 12)
-            let pill = NSBezierPath(roundedRect: pillRect, xRadius: 6, yRadius: 6)
-
-            if active {
-                pink.setFill()
-                pill.fill()
-                // White divider line
-                NSColor.white.withAlphaComponent(0.6).setStroke()
-            } else {
-                NSColor.labelColor.setStroke()
-                pill.lineWidth = 1.3
-                pill.stroke()
-            }
-
-            // Divider line across the middle (both states)
-            let lineY = pillRect.midY
-            let line = NSBezierPath()
-            line.move(to: NSPoint(x: pillRect.minX + 3, y: lineY))
-            line.line(to: NSPoint(x: pillRect.maxX - 3, y: lineY))
-            line.lineWidth = 0.8
-            if !active {
-                NSColor.labelColor.setStroke()
-            }
-            line.stroke()
-
-            return true
+        switch state {
+        case .checking, .applying, .restoring:
+            let image = NSImage(systemSymbolName: "hourglass", accessibilityDescription: title)
+            image?.isTemplate = true
+            button.image = image
+        case .recoveryRequired:
+            button.image = BenzoTheme.statusIcon(active: false, warning: true)
+        case .off, .activeVerified:
+            button.image = BenzoTheme.statusIcon(active: state.isActive)
         }
-
-        image.isTemplate = !active
-        button.image = image
     }
 
     @objc private func togglePopover() {

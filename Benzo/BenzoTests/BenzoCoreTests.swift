@@ -119,6 +119,273 @@ final class BenzoCoreTests: XCTestCase {
         XCTAssertTrue(harness.login.calls.isEmpty)
     }
 
+    func testSwitchOpensReviewBeforeAccessAndOffRestoresOnlyVerifiedChanges() async throws {
+        let f = FakeDependencies(previousSelection: false)
+        f.helperSetup.readiness = .notInstalled
+        let vm = f.makeViewModel()
+        XCTAssertNil(vm.powerSwitchPosition)
+        await vm.reconcile()
+        XCTAssertEqual(vm.powerSwitchPosition, false)
+        XCTAssertTrue(vm.canUsePowerSwitch)
+        await vm.requestPower(true)
+        XCTAssertEqual(vm.panel, .preview)
+        XCTAssertEqual(vm.powerSwitchPosition, false)
+        XCTAssertFalse(vm.canUsePowerSwitch)
+        XCTAssertNil(f.store.journal)
+        XCTAssertTrue(f.transport.writes.isEmpty)
+        XCTAssertEqual(f.helperSetup.calls, ["refresh"])
+        f.helperSetup.readiness = .ready
+        await vm.refreshHelperReadiness()
+        let review = try XCTUnwrap(vm.presentedReview)
+        await vm.confirmChanges(review)
+        XCTAssertEqual(vm.powerSwitchPosition, true)
+        let writes = f.transport.writes
+        await vm.requestPower(true)
+        XCTAssertEqual(f.transport.writes, writes)
+        vm.showDiagnostics = true
+        await vm.requestPower(false)
+        XCTAssertEqual(f.transport.writes, writes)
+        vm.returnFromDiagnostics()
+        f.transport.values["standby"] = 0
+        await vm.requestPower(false)
+        XCTAssertEqual(vm.powerSwitchPosition, false)
+        XCTAssertEqual(f.transport.values["standby"], 0)
+        XCTAssertEqual(f.transport.values["powernap"], 1)
+        XCTAssertEqual(f.transport.values["womp"], 1)
+        XCTAssertTrue(f.transport.sleepRequests.isEmpty)
+    }
+
+    func testLockedSwitchHasNoPositionAndNeverDispatchesOrRechecks() async {
+        let f = FakeDependencies()
+        f.store.error = RecoveryFolderIssue.permissions(0o755)
+        let vm = f.makeViewModel()
+        await vm.reconcile()
+        let locks = f.store.lockCalls
+        let reads = f.transport.captureCalls
+        XCTAssertNil(vm.powerSwitchPosition)
+        XCTAssertFalse(vm.canUsePowerSwitch)
+        await vm.requestPower(true)
+        await vm.requestPower(false)
+        XCTAssertEqual(f.store.lockCalls, locks)
+        XCTAssertEqual(f.transport.captureCalls, reads)
+        XCTAssertTrue(f.transport.writes.isEmpty)
+        XCTAssertTrue(f.preferences.writes.isEmpty)
+        XCTAssertNil(f.store.journal)
+    }
+
+    func testFirstReviewNeedsNoGrantAndAccessAloneNeverApplies() async throws {
+        let harness = FakeDependencies(previousSelection: false)
+        harness.transport.batteryValues = harness.transport.values
+        harness.transport.batteryValues?["powernap"] = 0
+        harness.transport.batteryValues?["womp"] = 0
+        harness.helperSetup.readiness = .notInstalled
+        let vm = harness.makeViewModel()
+        await vm.reconcile()
+        vm.preparePopover(diagnostics: false)
+        XCTAssertEqual(vm.panel, .home)
+        XCTAssertFalse(vm.showHelperSetup)
+        XCTAssertEqual(vm.profiles?.snapshot.profiles, [.ac, .battery])
+        let review = try XCTUnwrap(vm.proposedReview)
+        XCTAssertEqual(review.settings, [.disablePowerNap, .disableNetworkWake])
+        XCTAssertEqual(review.changes.map(\.cell.key), [.powernap, .womp])
+        XCTAssertTrue(review.changes.allSatisfy { $0.cell.profile == .ac })
+        vm.panel = .preview
+        await vm.confirmChanges(review)
+        XCTAssertTrue(harness.transport.writes.isEmpty)
+        harness.helperSetup.readiness = .ready
+        await vm.refreshHelperReadiness()
+        XCTAssertNil(harness.store.journal)
+        XCTAssertTrue(harness.transport.writes.isEmpty)
+        XCTAssertTrue(harness.preferences.writes.isEmpty)
+
+        harness.transport.batteryValues?["womp"] = 1
+        await vm.confirmChanges(review)
+        XCTAssertEqual(vm.controlState, .off)
+        XCTAssertTrue(vm.reviewChanged)
+        XCTAssertEqual(vm.panel, .suggestions)
+        XCTAssertEqual(vm.proposedReview?.changes.count, 3)
+        XCTAssertNil(harness.store.journal)
+        XCTAssertTrue(harness.transport.writes.isEmpty)
+    }
+
+    func testCanceledPreviewOrWakeDuringAccessSetupInvalidatesConfirmation() async throws {
+        let harness = FakeDependencies(previousSelection: false)
+        let vm = harness.makeViewModel()
+        await vm.reconcile()
+        vm.panel = .preview
+        let initial = try XCTUnwrap(vm.presentedReview)
+        vm.panel = .home
+        await vm.confirmChanges(initial)
+        XCTAssertTrue(harness.transport.writes.isEmpty)
+        vm.panel = .preview
+        vm.showHelperSetup = true
+        harness.transport.values["womp"] = 0
+        await vm.reconcile()
+        vm.showHelperSetup = false
+        XCTAssertEqual(vm.panel, .suggestions)
+        XCTAssertTrue(vm.reviewChanged)
+        XCTAssertNil(vm.presentedReview)
+        await vm.confirmChanges(initial)
+        XCTAssertTrue(harness.transport.writes.isEmpty)
+        XCTAssertNil(harness.store.journal)
+        vm.panel = .preview
+        let revised = try XCTUnwrap(vm.presentedReview)
+        XCTAssertEqual(revised.changes.count, 1)
+        await vm.confirmChanges(revised)
+        XCTAssertTrue(vm.isActive)
+        XCTAssertEqual(harness.transport.writes.map(\.cell.key), [.powernap])
+    }
+
+    func testRefreshingUnavailableProfilesDropsTheProposalUntilReadSucceeds() async {
+        let harness = FakeDependencies(previousSelection: false)
+        let vm = harness.makeViewModel()
+        await vm.reconcile()
+        let locks = harness.store.lockCalls
+        harness.transport.captureError = RecoveryEvidenceError.invalid("Incomplete observation")
+        await vm.refreshProfiles()
+        XCTAssertNil(vm.profiles)
+        XCTAssertNil(vm.proposedReview)
+        XCTAssertEqual(vm.controlState, .off)
+        harness.transport.captureError = nil
+        harness.transport.values["womp"] = nil
+        await vm.refreshProfiles()
+        XCTAssertNotNil(vm.profiles)
+        XCTAssertEqual(vm.proposedReview?.settings, [.disablePowerNap])
+        XCTAssertEqual(harness.store.lockCalls, locks)
+        XCTAssertTrue(harness.transport.writes.isEmpty)
+    }
+
+    func testEarlierComparisonLeavesOneUnknownAndKeepsTheOldRuleAndBackup() async throws {
+        let f = FakeDependencies(previousSelection: false)
+        f.store.error = RecoveryFolderIssue.permissions(0o755)
+        f.transport.batteryValues = f.transport.values
+        f.preferences.values[BenzoPreferenceKey.isActive] = false
+        f.permissionObservation = .legacyRulePresent
+        let bytes = Data(#"{"capturedAt":123,"values":{"hibernatemode":"3","standby":"1","autopoweroff":"1","powernap":"1","womp":"1","tcpkeepalive":"1","sleep":"10"}}"#.utf8)
+        f.store.legacy = bytes
+        let vm = f.makeViewModel()
+        await vm.reconcile()
+        let locks = f.store.lockCalls
+        let first = await vm.earlierSettings()
+        let review = try XCTUnwrap(first)
+        XCTAssertTrue(review.allSavedMatch)
+        XCTAssertEqual(review.saved.count, 6)
+        XCTAssertNil(review.saved[.proximitywake])
+        XCTAssertEqual(review.matches(.ac), 6)
+        XCTAssertEqual(review.matches(.battery), 6)
+        XCTAssertEqual(review.active, false)
+        XCTAssertEqual(review.rule, .legacyRulePresent)
+        f.transport.batteryValues?["womp"] = 0
+        let changed = await vm.earlierSettings()
+        XCTAssertEqual(changed?.matches(.battery), 5)
+        XCTAssertEqual(changed?.allSavedMatch, false)
+        XCTAssertEqual(changed?.hasDifferences, true)
+        f.transport.batteryValues?["womp"] = 1
+        f.transport.values["powernap"] = nil
+        let missing = await vm.earlierSettings()
+        XCTAssertEqual(missing?.comparable(.ac), 5)
+        XCTAssertEqual(missing?.hasDifferences, false)
+        XCTAssertEqual(missing?.allSavedMatch, false)
+        XCTAssertEqual(missing?.matches(.ac), 5)
+        XCTAssertTrue(vm.needsRecovery)
+        XCTAssertFalse(vm.canBeginHelperSetup)
+        XCTAssertFalse(vm.canRestore)
+        XCTAssertNil(vm.proposedReview)
+        XCTAssertEqual(f.store.lockCalls, locks)
+        XCTAssertEqual(f.store.legacy, bytes)
+        XCTAssertNil(f.store.journal)
+        XCTAssertTrue(f.preferences.writes.isEmpty)
+        XCTAssertTrue(f.transport.writes.isEmpty)
+        XCTAssertTrue(f.transport.sleepRequests.isEmpty)
+        XCTAssertEqual(f.helperSetup.calls, ["refresh"])
+    }
+
+    func testEarlierComparisonRejectsAmbiguousBackupAndUnknownFlagsStayUnknown() async {
+        let f = FakeDependencies()
+        f.store.error = RecoveryFolderIssue.permissions(0o755)
+        f.permissionObservation = .unknown("private error")
+        let vm = f.makeViewModel()
+        await vm.reconcile()
+        for json in [
+            #"{"capturedAt":11,"values":{"womp":"0","womp":"1"}}"#,
+            #"{"capturedAt":11,"values":{"womp":"0","w\u006fmp":"1"}}"#,
+            #"{"capturedAt":11,"values":{"womp":"2"}}"#,
+            #"{"capturedAt":11,"values":{"womp":true}}"#,
+            #"{"capturedAt":11,"values":{"sleep":"10"}}"#,
+            #"{"capturedAt":11,"values":{"womp":"1"},"other":null}"#
+        ] {
+            f.store.legacy = Data(json.utf8)
+            let result = await vm.earlierSettings()
+            XCTAssertNil(result)
+        }
+        f.store.legacy = Data(#"{"capturedAt":11,"values":{"womp":"1"}}"#.utf8)
+        let result = await vm.earlierSettings()
+        XCTAssertNotNil(result)
+        XCTAssertNil(result?.active)
+        XCTAssertEqual(result?.rule, .unknown("private error"))
+        f.transport.captureError = RecoveryEvidenceError.invalid("Unavailable")
+        let failed = await vm.earlierSettings()
+        XCTAssertNil(failed)
+        XCTAssertTrue(vm.needsRecovery)
+        XCTAssertTrue(f.transport.writes.isEmpty)
+    }
+
+    func testReadOnlyProfilesWithLegacyFolderNeverUnlockOrTouchEvidence() async throws {
+        let harness = FakeDependencies()
+        harness.store.error = RecoveryFolderIssue.permissions(0o755)
+        harness.store.legacy = Data("preserved".utf8)
+        let vm = harness.makeViewModel(startupPolicy: .automatic)
+        await vm.startupTask?.value
+        XCTAssertEqual(harness.transport.captureCalls, 1)
+        XCTAssertNotNil(vm.lockedStartupReading)
+        XCTAssertNil(vm.profiles)
+        let locks = harness.store.lockCalls
+        let reading = try await vm.readProfiles()
+        XCTAssertEqual(reading.snapshot.value(for: ManagedCell(profile: .ac, key: .hibernatemode)), 3)
+        XCTAssertNil(vm.proposedReview)
+        XCTAssertTrue(vm.needsRecovery)
+        XCTAssertFalse(vm.canToggleMaster)
+        XCTAssertEqual(harness.store.lockCalls, locks)
+        XCTAssertEqual(harness.store.legacy, Data("preserved".utf8))
+        XCTAssertTrue(harness.transport.writes.isEmpty)
+        XCTAssertEqual(harness.store.journalCommits, 0)
+    }
+
+    func testFolderIssueIsUnknownHistoryAndNeverEnablesControlsOrChangesLogin() async {
+        let harness = FakeDependencies()
+        harness.login.isEnabled = true
+        harness.store.error = RecoveryFolderIssue.permissions(0o755)
+        let vm = harness.makeViewModel(startupPolicy: .manual)
+        await vm.reconcile()
+        XCTAssertEqual(vm.folderIssue, .permissions(0o755))
+        XCTAssertTrue(vm.controlState.message.contains("0755"))
+        XCTAssertTrue(vm.controlState.message.contains("0700"))
+        XCTAssertEqual(vm.changeStatus, "Unknown")
+        XCTAssertTrue(vm.needsRecovery)
+        XCTAssertFalse(vm.hasSession)
+        XCTAssertFalse(vm.canToggleMaster)
+        XCTAssertFalse(vm.canRestore)
+        XCTAssertTrue(vm.isSelectionEditBlocked)
+        XCTAssertTrue(vm.launchAtLogin)
+        XCTAssertEqual(vm.panel, .home)
+        vm.preparePopover(diagnostics: false)
+        XCTAssertEqual(vm.panel, .home)
+        vm.preparePopover(diagnostics: true)
+        XCTAssertTrue(vm.showDiagnostics)
+        XCTAssertTrue(harness.login.calls.isEmpty)
+        XCTAssertEqual(harness.store.journalCommits, 0)
+        XCTAssertEqual(harness.transport.captureCalls, 0)
+        XCTAssertTrue(harness.transport.writes.isEmpty)
+        XCTAssertTrue(harness.transport.sleepRequests.isEmpty)
+        harness.store.error = RecoveryEvidenceError.invalid("Unresolved evidence")
+        await vm.reconcile()
+        XCTAssertNil(vm.folderIssue)
+        XCTAssertTrue(vm.needsRecovery)
+        XCTAssertEqual(vm.changeStatus, "Review required")
+        XCTAssertEqual(vm.panel, .power)
+        XCTAssertEqual(vm.controlState.message, "Unresolved evidence")
+    }
+
     func testAutomaticStartupReconcilesReadOnlyAndDoesNotTrustSavedActive() async {
         let harness = FakeDependencies()
         harness.preferences.values[BenzoPreferenceKey.isActive] = true
@@ -158,6 +425,16 @@ final class BenzoCoreTests: XCTestCase {
         XCTAssertEqual(harness.store.lockCalls, 0)
     }
 
+    func testAccessStatusDistinguishesMissingPermissionFromAnUnverifiedCheck() {
+        XCTAssertEqual(HelperReadiness.checking.title, "Checking access…")
+        for state in [HelperReadiness.notInstalled, .requiresApproval, .needsOwnerAuthorization, .differentAccount] {
+            XCTAssertEqual(state.title, "Access not granted")
+        }
+        for reason in [HelperUnavailableReason.connection, .incompatible, .signingUnavailable, .executionUncertain] {
+            XCTAssertEqual(HelperReadiness.unavailable(reason).title, "Access unverified")
+        }
+    }
+
     func testOneExplicitSetupGrantsAccessAfterReadinessIsConfirmed() async {
         let harness = FakeDependencies()
         harness.helperSetup.readiness = .notInstalled
@@ -170,6 +447,8 @@ final class BenzoCoreTests: XCTestCase {
         XCTAssertNil(harness.store.journal)
         await viewModel.registerHelper()
         XCTAssertEqual(viewModel.helperReadiness, .ready)
+        XCTAssertEqual(viewModel.helperReadiness.title, "Access granted")
+        XCTAssertEqual(viewModel.powerSwitchPosition, false)
         XCTAssertTrue(viewModel.canToggleMaster)
         XCTAssertEqual(harness.helperSetup.calls, ["refresh", "register", "refresh"])
         XCTAssertTrue(harness.transport.writes.isEmpty)
@@ -177,6 +456,8 @@ final class BenzoCoreTests: XCTestCase {
 
         await viewModel.toggleMaster()
         await viewModel.toggleMaster()
+        XCTAssertEqual(viewModel.helperReadiness.title, "Access granted")
+        XCTAssertEqual(viewModel.powerSwitchPosition, false)
         let mayQuit = await viewModel.prepareToQuit()
         XCTAssertTrue(mayQuit)
         XCTAssertEqual(harness.helperSetup.calls.filter { $0 != "refresh" }, ["register"])
@@ -948,6 +1229,53 @@ final class BenzoCoreTests: XCTestCase {
         guard case .failure(.malformedFormat) = DiagnosticService.parseUSBDevices("{\"SPUSBHostDataType\":[\(nested)]}") else {
             return XCTFail("Unbounded host nesting must be rejected")
         }
+    }
+
+    func testSleepHistorySeparatesLiveReportBeforeDecoding() async throws {
+        let reader = FakeReadCommandRunner()
+        let service = DiagnosticService(reader: reader)
+        let record = "2026-11-02 12:00:00 -0500 Sleep Entering Sleep state"
+        let report = "\n2026-11-02 12:10:00 -0500 : Showing all currently held IOKit power assertions\nAssertion status system-wide:\n"
+        var bytes = Data((record + report + "Listed by owning process:\n pid 12(Audio): named: ").utf8)
+        bytes.append(0x8e) // MacRoman é in the live assertion name.
+        func capture(_ data: Data, truncated: Bool = false) -> CommandOutcome {
+            CommandOutcome(stdout: data, stderr: Data(), termination: .exited(0),
+                           outputComplete: true, outputTruncated: truncated, directChildStopped: true)
+        }
+        reader.outcome = capture(bytes)
+        let history = try await service.fetchSleepData().get()
+        XCTAssertEqual(history.sessions.count, 1)
+        XCTAssertNil(history.sessions.first?.wake)
+        reader.outcome = capture(bytes, truncated: true)
+        guard case .failure(.incompleteCapture) = await service.fetchSleepData() else { return XCTFail("Truncated log") }
+        for invalid in [Data(record.utf8) + Data([0x8e]) + Data(report.utf8),
+                        Data((record + "\nAssertion status system-wide:\n").utf8) + Data([0x8e])] {
+            reader.outcome = capture(invalid)
+            guard case .failure(.malformedFormat) = await service.fetchSleepData() else { return XCTFail("Bad history bytes") }
+        }
+    }
+
+    func testSleepLogMaintenanceBoundariesAndFullWakePromotion() throws {
+        let data = try DiagnosticService.parseSleepLog("""
+        2026-11-02 11:00:00 -0500 Sleep    Entering Sleep state
+        2026-11-02 11:10:00 -0500 Sleep    Entering DarkWake state due to 'Clamshell Sleep'
+        2026-11-02 11:20:00 -0500 Wake     DarkWake to FullWake from Deep Idle due to UserActivity
+        2026-11-02 12:00:00 -0500 Sleep    Entering Sleep state
+        2026-11-02 12:01:00 -0500 Start    powerd process is started
+        2026-11-02 12:02:00 -0500 Wake     Wake from Normal Sleep
+        2026-11-02 13:00:00 -0500 Sleep    Entering Sleep state Using BATT (Charge:63%)
+        2026-11-02 13:01:00 -0500 Wake  Requests    [process=fixture]
+        2026-11-02 13:02:00 -0500 Assertions   PID 42 Created "Charge:in progress"
+        2026-11-02 13:03:00 -0500 Assertions   PID 42 Released UserIsActive Using AC(Charge: 100)
+        2026-11-02 13:05:00 -0500 DarkWake    DarkWake from Deep Idle due to RTC
+        2026-11-02 13:10:00 -0500 Wake     DarkWake to FullWake [CDNVA] due to HID Activity: Using AC (Charge:62%)
+        """).get()
+        XCTAssertEqual(data.sessions.count, 3)
+        XCTAssertNil(data.sessions[2].pairedWake)
+        XCTAssertNil(data.sessions[1].pairedWake)
+        XCTAssertEqual(data.sessions[0].pairedWake?.reason, "HID Activity")
+        XCTAssertEqual(data.sessions[0].batteryAtSleep, 63)
+        XCTAssertEqual(data.sessions[0].batteryAtWake, 62)
     }
 
     func testSleepLogSupportedNoEventCaptureVersusUnsupportedOrMalformedCandidates() throws {

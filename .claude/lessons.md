@@ -1,5 +1,13 @@
 # Lessons
 
+## Keep the power switch visible through review and recovery
+Splitting review and confirmation into panels hid the primary control.
+Check Home with a verified session, a fresh Mac and unresolved evidence.
+Keep the session switch in the Home and Power settings headers. Show a
+neutral lock when state is unknown. On Power access, a disabled Off switch
+looked like a revoked grant. Show the account permission alone there and
+check the return to Home with the grant intact and the session Off.
+
 ## Application roles are signed metadata, not invented entitlements
 The development artifact passed codesign verification but AMFI rejected native
 launch because of custom role entitlements. Use supported signed Info.plist
@@ -43,3 +51,9 @@ historical mockups; they do not define current product behavior.
 
 ## Hidden modifier gestures need a visible affordance
 The original timed-sleep UX gated the picker behind ⌘-click on the Sleep Now button with no tooltip, hint text, or CHANGELOG entry. Users could not find it (and could not even remember which modifier was used). Rule: when a feature lives inside a popover/menubar surface, expose it with a visible control (split button, chevron, clock icon, etc.) rather than a modifier-click. Reserve modifier-click for power-user shortcuts, not for the only path to a feature.
+
+### Night Shift · MacBook feedback
+
+- Exercise fresh and existing Application Support folders. An inaccessible journal leaves the session unknown. Explain the check and keep the interlock. Never infer a change or change ownership and permissions to dismiss a warning.
+- Verify warning glyphs against light and dark menu bars. A screenshot of an isolated SF Symbol cannot establish status item contrast.
+- Keep observed values readable, with selectable raw detail one disclosure away. A USB label alone establishes neither physical identity nor a sleep cause.

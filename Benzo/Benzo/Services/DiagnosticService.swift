@@ -33,11 +33,26 @@ struct DiagnosticService {
         let outcome = await reader.run(command)
         guard outcome.termination == .exited(0) else { return .failure(.commandFailed(outcome)) }
         guard outcome.outputComplete, !outcome.outputTruncated else { return .failure(.incompleteCapture(outcome)) }
-        guard let output = String(data: outcome.stdout, encoding: .utf8) else { return .failure(.malformedFormat) }
+        let bytes = command == .sleepLog ? Self.historyBytes(outcome.stdout) : outcome.stdout
+        guard let output = String(data: bytes, encoding: .utf8) else { return .failure(.malformedFormat) }
         return .success(output)
     }
 
     // MARK: - Pure parsers
+
+    // Apple's pmset.m ends show_log with a separate live assertion report.
+    // Its assertion fields can contain MacRoman bytes. Split only at the
+    // decorated, timestamped report boundary, before strict UTF-8 decoding.
+    // The live report has its own reader and must never supply historical events.
+    private static func historyBytes(_ data: Data) -> Data {
+        let marker = Data(": Showing all currently held IOKit power assertions\nAssertion status system-wide:".utf8)
+        guard let header = data.range(of: marker, options: .backwards),
+              let newline = data[..<header.lowerBound].lastIndex(of: 0x0a),
+              let stamp = String(data: data[(newline + 1)..<header.lowerBound], encoding: .ascii),
+              stamp.range(of: #"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} [+-]\d{2}:?\d{2} *$"#,
+                          options: .regularExpression) != nil else { return data }
+        return data[..<newline]
+    }
 
     /// Supports timestamped pmset Sleep/Wake records and known non-event domains.
     /// Headers or arbitrary text alone cannot establish that no events were reported.
@@ -56,11 +71,14 @@ struct DiagnosticService {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             let parts = trimmed.split(maxSplits: 3, whereSeparator: { $0.isWhitespace })
             let body = parts.count == 4 ? String(parts[3]) : ""
-            let domain = body.split(whereSeparator: { $0.isWhitespace }).first.map(String.init)
+            let fields = body.split(maxSplits: 1, whereSeparator: { $0.isWhitespace })
+            let domain = fields.first.map(String.init)
+            let message = fields.count == 2 ? fields[1].drop(while: { $0.isWhitespace }) : ""
             let sleepCandidate = domain == "Sleep"
-            let wakeCandidate = domain == "DarkWake" || (domain == "Wake" && !body.hasPrefix("Wake Requests"))
+            let requests = domain == "Wake" && message.prefix(while: { !$0.isWhitespace }) == "Requests"
+            let wakeCandidate = domain == "DarkWake" || (domain == "Wake" && !requests)
             let knownOtherDomain = ["Assertions", "Kernel", "PM", "Wake", "Notification", "Start", "Summary"].contains(domain ?? "")
-            let looksLikeEvent = ["Entering Sleep", "Wake from", "\tSleep\t", "\tWake\t", "\tDarkWake\t"]
+            let looksLikeEvent = ["Entering Sleep", "Entering DarkWake", "Wake from", "DarkWake to FullWake", "\tSleep\t", "\tWake\t", "\tDarkWake\t"]
                 .contains(where: { trimmed.contains($0) })
             guard sleepCandidate || wakeCandidate || knownOtherDomain || looksLikeEvent else { continue }
             guard parts.count == 4,
@@ -70,15 +88,26 @@ struct DiagnosticService {
             guard sleepCandidate || wakeCandidate || knownOtherDomain else { return .failure(.unsupportedFormat) }
             // A recognized event domain still needs the supported event message. Never
             // discard a malformed candidate and present the remaining sessions as complete.
-            if sleepCandidate && !trimmed.contains("Entering Sleep state") {
-                return .failure(.unsupportedFormat)
-            }
-            if wakeCandidate && !trimmed.contains("Wake from") {
-                return .failure(.unsupportedFormat)
-            }
             recognizedRecord = true
             if let previousDate, date < previousDate { candidate = nil }
             previousDate = date
+            if domain == "Start" { candidate = nil }
+            // Only events own a battery field. Assertion names are arbitrary text.
+            guard sleepCandidate || wakeCandidate else { continue }
+            if sleepCandidate && message.hasPrefix("Entering DarkWake state") {
+                // Transition into maintenance activity, not a reported sleep.
+                candidate = nil
+                continue
+            }
+            if sleepCandidate && !message.hasPrefix("Entering Sleep state") {
+                return .failure(.unsupportedFormat)
+            }
+            if wakeCandidate {
+                let supported = message.hasPrefix("Wake from ") ||
+                    (domain == "DarkWake" && message.hasPrefix("DarkWake from ")) ||
+                    (domain == "Wake" && message.hasPrefix("DarkWake to FullWake "))
+                guard supported else { return .failure(.unsupportedFormat) }
+            }
 
             var battery: Int?
             if let range = trimmed.range(of: "Charge:") {

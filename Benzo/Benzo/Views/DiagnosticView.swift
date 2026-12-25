@@ -3,12 +3,15 @@ import SwiftUI
 struct DiagnosticView: View {
     @ObservedObject var viewModel: BenzoViewModel
     let sleepAssertions: SleepAssertionsViewModel
+    @State private var settingsExpanded = false
+    @State private var profiles: ProfileReading?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 11) {
                 HStack {
-                    Text("Last sleep").font(BenzoTheme.heading).accessibilityAddTraits(.isHeader)
+                    NightShiftSymbol(name: "moon")
+                    Text("Last sleep").font(.title3.bold()).accessibilityAddTraits(.isHeader)
                     Spacer()
                     Text("From macOS").font(BenzoTheme.small).foregroundColor(BenzoTheme.textMuted)
                     Button(action: viewModel.refreshSleepHistory) {
@@ -20,7 +23,10 @@ struct DiagnosticView: View {
                 }
                 switch viewModel.sleepData {
                 case .idle, .loading: loading
-                case .failure(let error): Text(sleepFailureMessage(error)).foregroundColor(BenzoTheme.errorText)
+                case .failure(let error):
+                    Text(sleepFailureMessage(error))
+                        .foregroundColor(BenzoTheme.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
                 case .success(let data):
                     if let session = data.sessions.first {
                         sleepEntry(session)
@@ -37,11 +43,11 @@ struct DiagnosticView: View {
                 }
             }
             .padding(.vertical, 14)
-            PaperRule()
+            PaperRule(strong: true)
             SleepAssertionsPanel(model: sleepAssertions)
             PaperRule()
             DisclosureGroup {
-                LastChangeView(summary: viewModel.settingsSessionSummary)
+                LastChangeView(viewModel: viewModel)
             } label: { row("Last change", "arrow.counterclockwise") }
             if case .success(let data) = viewModel.sleepData {
                 PaperRule()
@@ -62,9 +68,19 @@ struct DiagnosticView: View {
                 devices.padding(.bottom, 14)
             } label: { row("Connected devices", "laptopcomputer") }
             PaperRule()
-            DisclosureGroup {
-                currentSettings.padding(.bottom, 14)
+            DisclosureGroup(isExpanded: $settingsExpanded) {
+                if let profiles {
+                    ProfileReadings(reading: profiles).padding(.bottom, 14)
+                } else {
+                    currentSettings.padding(.bottom, 14)
+                }
             } label: { row("Current settings", "slider.horizontal.3") }
+            .task(id: settingsExpanded) {
+                profiles = settingsExpanded && viewModel.needsRecovery ? viewModel.lockedStartupReading : nil
+                guard settingsExpanded else { return }
+                let reading = try? await viewModel.readProfiles()
+                if !Task.isCancelled { profiles = reading }
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
         .onAppear {
@@ -77,7 +93,7 @@ struct DiagnosticView: View {
     private func row(_ text: String, _ icon: String) -> some View {
         Label(text, systemImage: icon)
             .font(BenzoTheme.heading)
-            .frame(maxWidth: .infinity, minHeight: 47, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
     }
 
     @ViewBuilder
@@ -139,6 +155,10 @@ struct DiagnosticView: View {
                 if devices.isEmpty {
                     Text("No USB devices reported.")
                 }
+                if !devices.isEmpty {
+                    Text("USB names reported by macOS can include built-in hardware. Being listed doesn’t mean a device kept your Mac awake.")
+                        .font(BenzoTheme.small).foregroundColor(BenzoTheme.textMuted)
+                }
                 ForEach(devices) { device in
                     VStack(alignment: .leading, spacing: 3) {
                         Text(device.name).fontWeight(.semibold)
@@ -163,15 +183,24 @@ struct DiagnosticView: View {
             case .idle, .loading: loading
             case .failure: Text("Could not read settings.").foregroundColor(BenzoTheme.errorText)
             case .success(let settings):
-                ForEach(settings) { setting in
-                    VStack(alignment: .leading, spacing: 4) {
-                        ReportLine(setting.displayName, setting.displayValue)
-                        Text(setting.rawDetail).font(BenzoTheme.mono).foregroundColor(BenzoTheme.textMuted)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-                Text(settings.isEmpty ? "No settings reported." : "Current values reported by macOS.")
+                Text(settings.isEmpty ? "No settings reported." : "Read-only · current power source only.")
                     .font(BenzoTheme.small).foregroundColor(BenzoTheme.textMuted)
+                ForEach(settings) { setting in
+                    ReportLine(setting.displayName, setting.displayValue)
+                }
+                if !settings.isEmpty {
+                    DisclosureGroup("Technical details") {
+                        VStack(alignment: .leading, spacing: 5) {
+                            ForEach(settings) { setting in
+                                Text(setting.actualValue == nil ? "\(setting.key) · Not reported" : setting.rawDetail)
+                            }
+                        }
+                        .font(BenzoTheme.mono).foregroundColor(BenzoTheme.textMuted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled).padding(.top, 6)
+                    }
+                    .font(BenzoTheme.small)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -179,10 +208,10 @@ struct DiagnosticView: View {
 
     private func sleepFailureMessage(_ error: DiagnosticReadError) -> String {
         switch error {
-        case .unsupportedFormat: return "Sleep history format is unsupported."
-        case .malformedFormat: return "Could not interpret sleep history."
-        case .incompleteCapture: return "Sleep history was incomplete."
-        case .commandFailed: return "Could not read sleep history."
+        case .unsupportedFormat: return "History unavailable. Benzo doesn’t recognize this log format."
+        case .malformedFormat: return "History unavailable. Benzo couldn’t verify the log entries."
+        case .incompleteCapture: return "History unavailable. The log was incomplete."
+        case .commandFailed: return "macOS didn’t return sleep history. Try refreshing."
         }
     }
 
@@ -196,12 +225,127 @@ struct DiagnosticView: View {
     }
 }
 
+struct EarlierAccessView: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Earlier access needs review", systemImage: "lock")
+                .font(BenzoTheme.heading).accessibilityAddTraits(.isHeader)
+            Text("The last check found a file where older Benzo versions granted power access to Mac administrators.")
+            Text(BenzoPaths.sudoers).font(BenzoTheme.mono).textSelection(.enabled)
+            Text("Ask an administrator to identify this rule and confirm no earlier session or other account still relies on it.")
+            PaperRule()
+            Text("Keep your settings and backup").font(BenzoTheme.heading)
+            Text("The file’s contents are unverified. Keep the rule and backup in place until reviewed. Changing folder permissions alone won’t unlock Benzo.")
+                .foregroundColor(BenzoTheme.textMuted)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+struct EarlierSettingsView: View {
+    let review: EarlierSettingsReview
+
+    private var ruleStatus: String {
+        switch review.rule {
+        case .legacyRulePresent: return "File present"
+        case .noLegacyRule: return "File not found"
+        case .unknown: return "Unknown"
+        }
+    }
+
+    var body: some View {
+        let sources = review.reading.snapshot.profiles
+        let count = review.saved.count
+        VStack(alignment: .leading, spacing: 12) {
+            Text(review.allSavedMatch ? "Saved values match" :
+                 review.hasDifferences ? "Review the differences" : "Some values unavailable")
+                .font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            Text("The earlier backup covers \(count) of \(ManagedKey.allCases.count) settings. It doesn’t identify a power source or prove what was restored.")
+            ForEach(sources, id: \.self) { source in
+                let compared = review.comparable(source)
+                ReportLine(source.title, compared == 0 ? "No overlap" : "\(review.matches(source)) of \(compared) match")
+                if compared < count {
+                    Text(count - compared == 1 ? "One saved value unavailable on \(source.name)." :
+                         "\(count - compared) saved values unavailable on \(source.name).")
+                        .font(BenzoTheme.small).foregroundColor(BenzoTheme.textMuted)
+                }
+            }
+            DisclosureGroup("Compare settings") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(review.reading.date.formatted(date: .abbreviated, time: .shortened))
+                        .foregroundColor(BenzoTheme.textMuted)
+                    ForEach(ManagedKey.allCases, id: \.self) { key in
+                        let cell = ManagedCell(profile: .ac, key: key)
+                        PaperRule()
+                        Text(cell.displayName).font(BenzoTheme.heading).accessibilityAddTraits(.isHeader)
+                        ReportLine("Earlier backup", review.saved[key].map { cell.formatted($0) } ?? "Not saved")
+                        ForEach(sources, id: \.self) { source in
+                            let current = review.reading.snapshot.value(for: .init(profile: source, key: key))
+                            ReportLine(source.title, current.map { cell.formatted($0) } ?? "Not reported")
+                        }
+                    }
+                }
+                .padding(.top, 8).font(BenzoTheme.small)
+            }
+            PaperRule()
+            ReportLine("Saved active switch", review.active.map { $0 ? "On" : "Off" } ?? "Unknown")
+            ReportLine("Earlier access rule", ruleStatus)
+            Text("Power controls stay locked")
+                .font(BenzoTheme.heading).accessibilityAddTraits(.isHeader)
+            Text(review.rule == .legacyRulePresent
+                 ? "An administrator needs to review the old access rule separately. Keep the backup and folder permissions intact."
+                 : "The backup and folder need review before power changes are available. Keep both intact.")
+            DisclosureGroup("Folder and access details") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("The Benzo folder has mode 0755. New recovery records require 0700. Changing the mode alone cannot resolve earlier access.")
+                    Text("~/Library/Application Support/Benzo/original-pmset.json").font(BenzoTheme.mono)
+                    Text("/private/etc/sudoers.d/benzo").font(BenzoTheme.mono)
+                    Text("Only the file location was checked. Benzo hasn’t verified the rule’s contents or effect.")
+                }
+                .textSelection(.enabled).font(BenzoTheme.small).padding(.top, 8)
+            }
+            Text("Keeping your settings leaves power, permissions and the backup untouched.")
+                .font(BenzoTheme.small).foregroundColor(BenzoTheme.textMuted)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+struct RecoveryFolderNotice: View {
+    @ObservedObject var viewModel: BenzoViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Earlier changes unknown", systemImage: "lock")
+                .font(.title3.bold()).accessibilityAddTraits(.isHeader)
+            Text(viewModel.controlState.message)
+            Text("~/Library/Application Support/Benzo")
+                .font(BenzoTheme.mono).foregroundColor(BenzoTheme.textMuted).textSelection(.enabled)
+            Text("Benzo can’t tell if earlier changes need restoring. Power controls are locked.")
+            Text("Leave the folder and its permissions unchanged. Share this message with support. You can still use Diagnostics.")
+                .foregroundColor(BenzoTheme.textMuted)
+        }
+        .lineSpacing(2)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 struct LastChangeView: View {
-    let summary: SettingsSessionSummary
+    @ObservedObject var viewModel: BenzoViewModel
+    private var summary: SettingsSessionSummary { viewModel.settingsSessionSummary }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(summary.status).font(BenzoTheme.heading)
+            if viewModel.folderIssue != nil {
+                RecoveryFolderNotice(viewModel: viewModel)
+            } else {
+                Text(summary.status).font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                if summary.phase == .needsReview {
+                    if viewModel.needsRecovery { Text(viewModel.controlState.message) }
+                    Text("Leave the recovery record in place. Review recovery from the home screen before changing settings.")
+                        .foregroundColor(BenzoTheme.textMuted)
+                }
+            }
             if let date = summary.date {
                 let label = summary.phase == .active ? "Last verified" : "Session closed"
                 ReportLine(label, date.formatted(date: .abbreviated, time: .shortened))
