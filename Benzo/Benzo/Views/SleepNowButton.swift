@@ -10,27 +10,34 @@ struct SleepNowButton: View {
     private enum Control: Hashable { case sleep, timer, cancel, preset(Int) }
 
     var body: some View {
+        let enabled = viewModel.canSleep
         VStack(spacing: 9) {
             if let seconds = viewModel.sleepRemainingSeconds {
                 countdown(seconds)
             } else {
-                HStack(spacing: 2) {
+                HStack(spacing: 0) {
                     Button(action: viewModel.sleepNow) {
                         Label(viewModel.sleepRequestInFlight ? "Requesting sleep…" : "Sleep now", systemImage: "moon")
                     }
                     .focused($focus, equals: .sleep)
                     .accessibilityFocused($voiceFocus, equals: .sleep)
                     .help(viewModel.sleepDisabledReason ?? "Send a sleep request using the applied settings")
+                    Rectangle()
+                        .fill(enabled ? BenzoTheme.onPink : BenzoTheme.border)
+                        .frame(width: 1, height: 24)
+                        .accessibilityHidden(true)
                     Button {
-                        showTimerPicker.toggle()
-                        if showTimerPicker { setFocus(.preset(5)) }
+                        if showTimerPicker { closePicker() } else { showTimerPicker = true }
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "clock")
-                            Image(systemName: "chevron.down").font(.system(size: 10))
+                            Text("Timer")
+                            Image(systemName: showTimerPicker ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 10))
                         }
                     }
-                    .frame(width: 60)
+                    .frame(width: 108)
+                    .keyboardShortcut(showTimerPicker ? .cancelAction : nil)
                     .accessibilityLabel("Sleep timer")
                     .accessibilityValue(showTimerPicker ? "Expanded" : "Collapsed")
                     .focused($focus, equals: .timer)
@@ -43,10 +50,17 @@ struct SleepNowButton: View {
                         }
                     }
                 }
-                .buttonStyle(PaperButton())
-                .disabled(!viewModel.canSleep)
+                .buttonStyle(PaperButton(.segment))
+                .background(enabled ? BenzoTheme.pink : BenzoTheme.subtle,
+                            in: RoundedRectangle(cornerRadius: 8))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8)
+                        .strokeBorder(enabled ? BenzoTheme.text : BenzoTheme.border, lineWidth: 1.4)
+                        .allowsHitTesting(false)
+                }
+                .disabled(!enabled)
 
-                if showTimerPicker && viewModel.canSleep {
+                if showTimerPicker && enabled {
                     HStack(spacing: 6) {
                         ForEach(SleepCountdown.presets, id: \.self) { minutes in
                             Button("\(minutes) min") {
@@ -59,6 +73,9 @@ struct SleepNowButton: View {
                             .accessibilityLabel("Sleep in \(minutes) minutes")
                         }
                     }
+                    .onAppear {
+                        if let first = SleepCountdown.presets.first { setFocus(.preset(first)) }
+                    }
                 }
 
                 if let reason = viewModel.sleepDisabledReason {
@@ -70,8 +87,12 @@ struct SleepNowButton: View {
             }
         }
         .multilineTextAlignment(.center)
-        .onChange(of: viewModel.canSleep) { if !$0 { showTimerPicker = false } }
-        .onExitCommand(perform: showTimerPicker ? { showTimerPicker = false; setFocus(.timer) } : nil)
+        .onChange(of: enabled) { if !$0 { showTimerPicker = false } }
+    }
+
+    private func closePicker() {
+        showTimerPicker = false
+        setFocus(.timer)
     }
 
     private func setFocus(_ control: Control) {
@@ -81,24 +102,35 @@ struct SleepNowButton: View {
 
     private func countdown(_ remaining: Int) -> some View {
         let time = String(format: "%d:%02d", remaining / 60, remaining % 60)
-        return VStack(spacing: 8) {
-            Image(systemName: "clock").font(.system(size: 20)).accessibilityHidden(true)
-            Text("Sleep in \(time)").font(.system(size: 25, weight: .bold)).monospacedDigit()
-            Button("Cancel timer") {
-                returnToTimer = onCancel == nil
-                viewModel.cancelScheduledSleep()
-                onCancel?()
-            }
+        let spokenTime = Duration.seconds(remaining).formatted(.units(allowed: [.minutes, .seconds], width: .wide))
+        let compact = onCancel != nil && viewModel.lastSleep != nil
+        let layout = compact ? AnyLayout(HStackLayout(spacing: 10)) : AnyLayout(VStackLayout(spacing: 10))
+        return NightShiftCover {
+            layout {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("SLEEP REQUEST IN").font(BenzoTheme.caption)
+                        Text(time)
+                            .font(.system(size: compact ? 26 : 39, weight: .bold))
+                            .monospacedDigit()
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Sleep request in \(spokenTime)")
+                    if !compact {
+                        Spacer(minLength: 0)
+                        SleepIllustration(width: 88)
+                    }
+                }
+                Button("Cancel timer") {
+                    returnToTimer = onCancel == nil
+                    viewModel.cancelScheduledSleep()
+                    onCancel?()
+                }
                 .buttonStyle(PaperButton(.secondary))
-                .background(BenzoTheme.surface, in: RoundedRectangle(cornerRadius: 6))
-                .accessibilityValue("\(remaining / 60) minutes, \(remaining % 60) seconds remaining")
                 .focused($focus, equals: .cancel)
                 .accessibilityFocused($voiceFocus, equals: .cancel)
                 .onAppear { setFocus(.cancel) }
+            }
         }
-        .foregroundColor(BenzoTheme.onPink)
-        .padding(17)
-        .background(BenzoTheme.pink, in: RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(BenzoTheme.text, lineWidth: 1))
     }
 }

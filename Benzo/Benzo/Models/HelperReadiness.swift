@@ -20,14 +20,11 @@ enum HelperReadiness: Equatable, Sendable {
 
     var title: String {
         switch self {
-        case .checking: return "Checking Power Access"
-        case .notInstalled, .requiresApproval, .needsOwnerAuthorization: return "Set Up Power Access"
-        case .ready: return "Benzo Is Ready"
-        case .differentAccount: return "Benzo Is Set Up for Another Account"
-        case .unavailable(.connection): return "Power Access Is Unavailable"
-        case .unavailable(.incompatible): return "Update Power Access"
-        case .unavailable(.signingUnavailable): return "Setup Is Unavailable in This Build"
-        case .unavailable(.executionUncertain): return "Power Settings Need Recovery"
+        case .checking: return "Checking access…"
+        case .ready: return "Access granted"
+        case .notInstalled, .requiresApproval, .needsOwnerAuthorization, .differentAccount:
+            return "Access not granted"
+        case .unavailable: return "Access unverified"
         }
     }
 
@@ -36,7 +33,7 @@ enum HelperReadiness: Equatable, Sendable {
         case .checking: return "Checking this account’s access to power settings."
         case .notInstalled, .requiresApproval, .needsOwnerAuthorization:
             return "One administrator approval lets this Mac account apply and restore Benzo’s supported power settings and request sleep. These actions affect everyone using this Mac."
-        case .ready: return "Power access is set up for this Mac account."
+        case .ready: return "This Mac account keeps power access when you turn Benzo off."
         case .differentAccount: return "Use the Mac account that completed setup. This account cannot change settings through Benzo."
         case .unavailable(.connection): return "Benzo couldn’t verify power access. Check again, or repair access after restoring any active settings."
         case .unavailable(.incompatible): return "The installed power tool needs an update. Restore any active settings before updating power access."

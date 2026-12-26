@@ -3,6 +3,19 @@ import XCTest
 
 @MainActor
 final class SleepAssertionTests: XCTestCase {
+    func testDelaySummaryCountsOwnersOnceAndExcludesSuspendedAndDisplayOnlyRows() throws {
+        let rows = """
+           pid 11(coreaudiod): [0x0000000000000011] PreventUserIdleSystemSleep named: "Audio"
+           pid 11(coreaudiod): [0x0000000000000012] NoIdleSleepAssertion named: "Other input"
+           pid 12(worker): [0x0000000000000013] PreventUserIdleSystemSleep named: "Paused" (Suspended)
+           pid 13(slides): [0x0000000000000014] PreventUserIdleDisplaySleep named: "Slides"
+        """
+        let result = try SleepAssertions.parse(Self.empty.replacingOccurrences(of: "   None", with: rows)).get()
+        XCTAssertEqual(result.activeProcesses(in: [.idleSleep]).map(\.displayName), ["Audio Service"])
+        XCTAssertTrue(result.activeProcesses(in: [.systemSleep]).isEmpty)
+        XCTAssertEqual(result.activeProcesses(in: [.displaySleep, .other]).map(\.pid), [13])
+    }
+
     func testSupportedMacOSOutputSeparatesSleepDisplayActivityAndKernelEvidence() throws {
         let result = try SleepAssertions.parse(Self.reportedExample).get()
         XCTAssertEqual(result.summary["PreventUserIdleSystemSleep"], 1)
@@ -64,6 +77,7 @@ final class SleepAssertionTests: XCTestCase {
         let result = try SleepAssertions.parse(Self.empty.replacingOccurrences(of: "   None", with: rows)).get()
         XCTAssertEqual(result.processes.map(\.displayName), ["Power Management", "Power Management"])
         XCTAssertNotEqual(result.processes[0].id, result.processes[1].id)
+        XCTAssertEqual(result.activeProcesses(in: [.idleSleep]).count, 2)
     }
 
     func testExactDuplicateRowsCoalesceButConflictingIDsFail() throws {

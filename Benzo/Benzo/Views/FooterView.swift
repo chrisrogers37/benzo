@@ -10,7 +10,8 @@ struct BenzoMenu: View {
         Menu {
             Toggle("Launch at login", isOn: $viewModel.launchAtLogin)
                 .disabled(viewModel.isPreparingToQuit)
-            Button("Manage power access", action: onSetup).disabled(viewModel.sleepRequestInFlight)
+            Button("Manage power access", action: onSetup)
+                .disabled(viewModel.sleepRequestInFlight || viewModel.folderIssue != nil)
             Divider()
             Text("Benzo \(updates.version.display)")
             Button(updates.state == .checking ? "Checking…" : "Check for updates…") {

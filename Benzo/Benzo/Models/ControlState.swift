@@ -1,5 +1,21 @@
 import Foundation
 
+/// A folder check can fail before any session can be read. Keep the same
+/// recovery interlock while distinguishing unknown history from a known conflict.
+enum RecoveryFolderIssue: LocalizedError, Equatable {
+    case inaccessible, unexpectedType, differentOwner, permissions(UInt16)
+
+    var errorDescription: String? {
+        switch self {
+        case .inaccessible: return "Benzo couldn’t inspect its recovery folder."
+        case .unexpectedType: return "Benzo expected a recovery folder at this location."
+        case .differentOwner: return "The recovery folder belongs to a different account."
+        case .permissions(let mode):
+            return "The recovery folder has permissions " + String(format: "%04o", Int(mode)) + ". Benzo requires 0700."
+        }
+    }
+}
+
 enum ControlState: Equatable {
     case checking
     case off

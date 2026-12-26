@@ -2,17 +2,38 @@ import Foundation
 
 enum ConflictChoice { case keepCurrent, restoreOriginal }
 
+struct ProfileReading {
+    let snapshot: ProfileSnapshot
+    let date: Date
+}
+
+/// Contains every selected cell, including unchanged ones. Equality therefore
+/// detects a newly affected profile or a setting that stopped matching.
+struct PowerReview: Equatable {
+    struct Row: Equatable, Identifiable {
+        let cell: ManagedCell
+        let current: Int
+        let target: Int
+        var id: ManagedCell { cell }
+    }
+    let settings: [SleepSetting]
+    let rows: [Row]
+    var changes: [Row] { rows.filter { $0.current != $0.target } }
+}
+
 /// One admission token spans every await, including authorization, compensation
 /// and persistence. The account lock is retained by the store for its lifetime.
 @MainActor
 final class OperationCoordinator {
     private(set) var state: ControlState = .checking
+    private(set) var folderIssue: RecoveryFolderIssue?
     private(set) var conflicts: [RecoveryConflict] = []
     // Keep prior evidence through a failed read, but only offer choices after
     // the latest reconciliation has saved and published a fresh observation.
     private var conflictReadSucceeded = false
     var conflictsAreCurrent: Bool { conflictReadSucceeded && !admitted }
-    private(set) var selectionAlreadyMatched = false
+    private(set) var observedProfiles: ProfileReading?
+    private(set) var reviewChanged = false
     private(set) var unavailable: [SleepSetting: String] = [:]
     private(set) var executionUncertain = false
     var hasSession: Bool { journal.map { $0.resolvedAt == nil } ?? false }
@@ -112,7 +133,45 @@ final class OperationCoordinator {
         catch { fail(error) }
     }
 
+    // Same unprivileged read for Diagnostics even if the journal cannot open.
+    func readProfiles() async throws -> ProfileReading {
+        ProfileReading(snapshot: try await transport.capture(), date: now())
+    }
+
+    // Refresh the unprivileged proposal without opening or resolving any records.
+    func refreshProfiles() async {
+        guard state == .off, !quitRequested, begin() else { return }
+        defer { end() }
+        onChange?()
+        do { updateAvailability(try await transport.capture()) }
+        catch { observedProfiles = nil }
+    }
+
+    func review(settings: [SleepSetting]) -> PowerReview? {
+        guard let capture = observedProfiles?.snapshot, !settings.isEmpty,
+              Set(settings).count == settings.count,
+              let targets = try? targetValues(settings, profiles: capture.profiles) else { return nil }
+        var rows: [PowerReview.Row] = []
+        for target in targets {
+            guard let current = capture.value(for: target.cell) else { return nil }
+            rows.append(.init(cell: target.cell, current: current, target: target.value))
+        }
+        return PowerReview(settings: settings, rows: rows)
+    }
+
+    func apply(review: PowerReview) async {
+        guard !review.changes.isEmpty else { return }
+        await apply(settings: review.settings, matching: review)
+    }
+
+    #if BENZO_STORAGE_TESTS
+    // Existing engine fixtures start directly at admission without a UI.
     func apply(settings: [SleepSetting]) async {
+        await apply(settings: settings, matching: nil)
+    }
+    #endif
+
+    private func apply(settings: [SleepSetting], matching reviewed: PowerReview?) async {
         guard !quitRequested, begin() else { return }
         defer { end() }
         publish(.checking)
@@ -122,9 +181,19 @@ final class OperationCoordinator {
             guard !settings.isEmpty, Set(settings).count == settings.count else {
                 throw invalid("Choose at least one available setting before applying.")
             }
+            // Check both the reconciliation observation and the immediate
+            // baseline. A stale preview is ordinary drift, never a new session.
+            if let reviewed, reviewed != review(settings: settings) {
+                reviewChanged = true
+                return
+            }
             let boot = try currentBoot()
             let capture = try await transport.capture()
             updateAvailability(capture)
+            if let reviewed, reviewed != review(settings: settings) {
+                reviewChanged = true
+                return
+            }
             guard settings.allSatisfy({ unavailable[$0] == nil }) else {
                 throw invalid("A selected setting is unavailable in a reported power profile. No settings were changed.")
             }
@@ -140,6 +209,7 @@ final class OperationCoordinator {
                     steps.append(RecoveryStep(cell: target.cell, precondition: original, target: target.value))
                 }
             }
+            guard !cells.isEmpty else { return }
             let plan = RecoveryOperation(id: UUID(), bootID: boot, kind: .apply, preState: capture.values, steps: steps)
             let session = RecoveryJournal(uid: uid, hostID: hostID, sessionID: UUID(), revision: 1,
                 capturedAt: now(), capture: capture, selectedSettings: settings.map(\.rawValue),
@@ -154,10 +224,7 @@ final class OperationCoordinator {
                 guard targets.allSatisfy({ readback.value(for: $0.cell) == $0.value }) else {
                     throw invalid("Final readback differs from the frozen selection.")
                 }
-                if cells.isEmpty {
-                    try finishResolved()
-                    selectionAlreadyMatched = true
-                } else { publish(.activeVerified(now())) }
+                publish(.activeVerified(now()))
             } catch {
                 await recoverFailedOperation(plan, cause: error)
             }
@@ -402,7 +469,7 @@ final class OperationCoordinator {
     private func begin() -> Bool {
         guard !admitted else { return false }
         admitted = true
-        selectionAlreadyMatched = false
+        reviewChanged = false
         return true
     }
 
@@ -414,15 +481,17 @@ final class OperationCoordinator {
         onChange?()
     }
 
-    private func publish(_ value: ControlState, currentConflicts: Bool = false) {
+    private func publish(_ value: ControlState, currentConflicts: Bool = false, folderIssue: RecoveryFolderIssue? = nil) {
+        self.folderIssue = folderIssue
         conflictReadSucceeded = currentConflicts
         state = value
         onChange?()
     }
     private func fail(_ error: Error) {
+        observedProfiles = nil
         if !sleepAdmissionActive { sleepFeedback = nil }
         if reportedSleep?.request != nil { reportedSleep?.outcome = .unknown }
-        publish(.recoveryRequired(error.localizedDescription))
+        publish(.recoveryRequired(error.localizedDescription), folderIssue: error as? RecoveryFolderIssue)
     }
     private func invalid(_ message: String) -> RecoveryEvidenceError { .invalid(message) }
 
@@ -570,6 +639,7 @@ final class OperationCoordinator {
     }
 
     private func updateAvailability(_ capture: ProfileSnapshot) {
+        observedProfiles = ProfileReading(snapshot: capture, date: now())
         unavailable = [:]
         for setting in SleepSetting.allCases {
             for profile in capture.profiles {

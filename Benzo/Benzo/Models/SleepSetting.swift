@@ -21,22 +21,16 @@ enum SleepSetting: String, CaseIterable, Identifiable {
 
     var description: String {
         switch self {
-        case .hibernateMode: return "Set hibernation mode 25, standby 0 and autopoweroff 0"
-        case .disablePowerNap: return "Set Power Nap to 0"
-        case .disableTcpKeepAlive: return "Set TCP keep-alive to 0; may affect Find My"
-        case .disableProximityWake: return "Set proximity wake to 0"
-        case .disableNetworkWake: return "Set Wake-on-LAN to 0"
+        case .hibernateMode: return "Save memory to disk and turn off standby and automatic power-off. Waking can take longer."
+        case .disablePowerNap: return "Reduce background updates during sleep. Mail and other updates may wait."
+        case .disableTcpKeepAlive: return "Stop maintaining network connections during sleep. This may affect Find My."
+        case .disableProximityWake: return "Ignore wake requests from nearby devices. Some features may respond later."
+        case .disableNetworkWake: return "Prevent network requests from waking this Mac for shared services. Remote access may have to wait."
         }
     }
 
-    var defaultEnabled: Bool {
-        switch self {
-        case .hibernateMode, .disablePowerNap, .disableProximityWake, .disableNetworkWake:
-            return true
-        case .disableTcpKeepAlive:
-            return false
-        }
-    }
+    // Initial suggestions only. They never describe or change the Mac's state.
+    var defaultEnabled: Bool { self == .disablePowerNap || self == .disableNetworkWake }
 
     /// The pmset key-value pairs to set when this setting is enabled
     var pmsetCommands: [(key: String, value: String)] {

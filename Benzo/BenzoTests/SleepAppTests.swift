@@ -339,9 +339,11 @@ final class SleepAppTests: XCTestCase {
         await coordinator.reconcile()
         XCTAssertEqual(coordinator.settingsSessionSummary, closed)
 
+        // A matching proposal must not replace the last real change with an empty session.
+        let commits = harness.store.journalCommits
         await coordinator.apply(settings: [.disableNetworkWake])
-        XCTAssertEqual(coordinator.settingsSessionSummary.phase, .resolved)
-        XCTAssertTrue(coordinator.settingsSessionSummary.settings.isEmpty)
+        XCTAssertEqual(harness.store.journalCommits, commits)
+        XCTAssertEqual(coordinator.settingsSessionSummary, closed)
     }
 
     func testSettingsRecapUsesRecordedKeepCurrentAlongsideRestoredCells() async {

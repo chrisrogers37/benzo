@@ -34,6 +34,13 @@ physical-sleep acceptance on a Mac that can safely sleep.
 
 ## Native app
 
+Follow the [guided power review design](docs/guided-power-review.md) for future
+settings and recovery work. Start from the Mac’s actual per-source settings.
+Differences from recommendations are normal. Keep Diagnostics independent of
+power access. Preview only requested changes, recheck and capture the immediate
+baseline, then verify each write. Preserve unrelated edits and legacy evidence.
+Never use a preset to infer restoration or require Terminal for ordinary setup.
+
 `Benzo/` is Swift/SwiftUI and requires macOS plus full Xcode. Linux and a Mac with
 only Command Line Tools cannot run the required project build/XCTest checks.
 Do not label fallback `swiftc` validation a full Xcode pass.
