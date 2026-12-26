@@ -1312,6 +1312,23 @@ final class BenzoCoreTests: XCTestCase {
         }
     }
 
+    func testSleepLogKeepsEventsSeparateAcrossTruncatedRows() throws {
+        for domain in ["Sleep", "Wake", "DarkWake"] {
+            let data = try DiagnosticService.parseSleepLog("""
+            2026-11-02 12:00:00 -0500 Sleep Entering Sleep state
+            2026-11-02 12:01:00 \(domain)
+            2026-11-02 12:02:00 -0500 Wake Wake from Normal Sleep due to RTC
+            """).get()
+            XCTAssertEqual(data.sessions.count, 1, domain)
+            let session = try XCTUnwrap(data.sessions.first, domain)
+            XCTAssertNil(session.wake, domain)
+            XCTAssertNil(session.duration, domain)
+            XCTAssertEqual(data.lastWake?.kind, .fullWake, domain)
+            XCTAssertEqual(data.lastWake?.reason, "RTC", domain)
+            XCTAssertNil(data.lastWake?.pairedSleepID, domain)
+        }
+    }
+
     func testSleepLogPreservesMissingBatteryAndWakeReason() throws {
         let data = try DiagnosticService.parseSleepLog("""
         2026-11-02 12:00:00 -0500 Sleep Entering Sleep state due to 'Software Sleep'

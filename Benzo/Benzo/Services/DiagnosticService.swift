@@ -70,6 +70,13 @@ struct DiagnosticService {
         for line in log.components(separatedBy: .newlines) {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             let parts = trimmed.split(maxSplits: 3, whereSeparator: { $0.isWhitespace })
+            // A bare event without an offset or message breaks the pairing chain.
+            // Keep the surrounding records without inventing an interval.
+            if parts.count == 3,
+               trimmed.wholeMatch(of: #/\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\s+(?:Sleep|Wake|DarkWake)/#) != nil {
+                candidate = nil
+                continue
+            }
             let body = parts.count == 4 ? String(parts[3]) : ""
             let fields = body.split(maxSplits: 1, whereSeparator: { $0.isWhitespace })
             let domain = fields.first.map(String.init)
