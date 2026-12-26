@@ -1493,9 +1493,39 @@ final class BenzoCoreTests: XCTestCase {
         await work[2]()
         harness.runMainQueue()
         guard case .success(let settings) = viewModel.observedSettings else { return XCTFail("Independent settings should publish") }
+        XCTAssertNotNil(viewModel.observedSettingsDate)
         XCTAssertEqual(settings.first?.actualValue, "3")
         guard case .failure = viewModel.sleepData else { return XCTFail("Other results must not erase the sleep failure") }
         XCTAssertFalse(viewModel.isLoadingDiagnostics)
+        viewModel.closeDiagnostics()
+        XCTAssertNil(viewModel.observedSettingsDate)
+    }
+
+    func testRetryingProfileReadPreservesDatedObservationAndProposal() async throws {
+        let harness = FakeDependencies()
+        let values = [ObservedSetting(key: "hibernatemode", actualValue: "3")]
+        harness.settingsResult = .success(values)
+        let vm = harness.makeViewModel()
+        await vm.reconcile()
+        let proposal = try XCTUnwrap(vm.proposedReview)
+        vm.loadDiagnostics()
+        await harness.runBackgroundQueue()
+        harness.runMainQueue()
+        let observedAt = try XCTUnwrap(vm.observedSettingsDate)
+
+        harness.transport.captureError = RecoveryEvidenceError.invalid("Power source unavailable")
+        let failed = try? await vm.readProfiles()
+        XCTAssertNil(failed)
+        guard case .success(let fallback) = vm.observedSettings else { return XCTFail("Missing fallback") }
+        XCTAssertEqual(fallback, values)
+        XCTAssertEqual(vm.observedSettingsDate, observedAt)
+
+        harness.transport.captureError = nil
+        _ = try await vm.readProfiles()
+        XCTAssertEqual(vm.proposedReview, proposal)
+        XCTAssertEqual(vm.observedSettingsDate, observedAt)
+        XCTAssertEqual(harness.diagnosticCalls, 3)
+        XCTAssertTrue(harness.transport.writes.isEmpty)
     }
 
     func testClosingDiagnosticsRejectsObsoleteResultsAcrossVisits() async {
@@ -1513,6 +1543,7 @@ final class BenzoCoreTests: XCTestCase {
         viewModel.showDiagnostics = false
         obsolete.forEach { $0() }
         guard case .idle = viewModel.sleepData else { return XCTFail("A closed visit must clear sleep history") }
+        XCTAssertNil(viewModel.observedSettingsDate)
         XCTAssertFalse(viewModel.isLoadingDiagnostics)
 
         viewModel.showDiagnostics = true

@@ -177,6 +177,9 @@ function reduceDemo(state, action) {
       ? { ...state, open: false, update: { status: 'idle' }, helperRemovalConfirmation: false }
       : { ...state, open: true, view: action.alt ? 'diagnostics' : state.phase === 'off' ? 'home' : 'main', ...(action.alt ? { observedSettings: observedSettingsFor(state.currentValues) } : {}) }
     case 'diagnostics': return { ...state, update: { status: 'idle' }, helperRemovalConfirmation: false, running: true, open: true, view: 'diagnostics', observedSettings: observedSettingsFor(state.currentValues), notice: '' }
+    case 'refreshSettings':
+      if (state.view !== 'diagnostics' || !state.open || !state.running) return state
+      return { ...state, observedSettings: observedSettingsFor(state.currentValues) }
     case 'refreshSleepHistory':
       if (state.view !== 'diagnostics' || !state.open || !state.running || state.sleepData.status === 'loading') return state
       return { ...state, sleepSource: state.sleepSource === 'sleep' ? 'exampleSleep' : state.sleepSource, sleepHistoryGeneration: state.sleepHistoryGeneration + 1, sleepData: { status: 'loading' } }

@@ -6,6 +6,12 @@ names/values alongside raw keys/values. An absent value remains **Not reported**
 unknown numeric values remain visible. “Current values reported by macOS.”
 describes readback only, not proof of physical sleep or USB power loss.
 
+Expanding **Current settings** requests a fresh reading for each power source.
+If that fails, Benzo labels any single-source reading from this visit with its
+capture time. The power source may have changed since then. **Refresh settings**
+retries the per-source read without changing the power review or refreshing
+sleep history and USB devices.
+
 USB reads first query `system_profiler -listDataTypes` (10 seconds, 64 KiB).
 An advertised `SPUSBHostDataType` is preferred; otherwise an advertised
 `SPUSBDataType` selects the legacy reader. Both JSON reads retain the existing

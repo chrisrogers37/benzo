@@ -129,6 +129,7 @@ export const appPresentation = {
       request: 'Sleep request', requestOutcome: { pending: 'Pending', sent: 'Sent', failed: 'Failed', notRun: 'Not run', unknown: 'Unknown' },
     },
     usbFailure: 'Could not read USB devices', usbEmpty: 'No USB devices reported', settingsFailure: 'Could not read settings',
+    refreshSettings: 'Refresh settings',
     usbErrors: { unsupportedFormat: 'USB reporting is unavailable on this Mac', malformedFormat: 'Could not interpret the USB report', incompleteCapture: 'The USB report was incomplete' },
     usbPowerNote: 'Reported requirements or allocations, not measured power use.',
     missing: 'Not reported', unknown: 'Unknown', summary: 'Current values reported by macOS.',

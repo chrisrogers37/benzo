@@ -719,6 +719,21 @@ describe('source-matched browser simulation', () => {
     expect(screen.queryByText('Current values reported by macOS.')).toBeNull()
   })
 
+  it('retries only the failed settings read and keeps the power session intact', () => {
+    const dispatch = vi.fn()
+    const session = initialDemoState(true)
+    const state = { ...session, view: 'diagnostics', observedSettings: { status: 'failure' } }
+    const { rerender } = render(<NativeAppDemo state={state} dispatch={dispatch} />)
+    fireEvent.click(panel('Current settings').querySelector('summary'))
+    click('Refresh settings')
+    expect(dispatch).toHaveBeenCalledWith({ type: 'refreshSettings' })
+    const result = benzoDemoReducer(state, { type: 'refreshSettings' })
+    expect(result).toEqual({ ...state, observedSettings: session.observedSettings })
+    rerender(<NativeAppDemo state={result} dispatch={dispatch} />)
+    expect(screen.queryByText('Could not read settings')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Refresh settings' })).toBeNull()
+  })
+
   it.each(['idle', 'loading'])('shows %s without treating old payloads as current', status => {
     const stale = diagnosticFixture({
       sleepData: success({ sessions: [{ id: 'session', sleep: 'Old sleep', wake: 'Old wake', dur: '1h' }], lastWake: { time: 'Old wake', type: 'wake', reason: 'Old reason' } }),

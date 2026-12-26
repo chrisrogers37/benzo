@@ -103,6 +103,7 @@ export function Diagnostics({ state, dispatch }) {
         </>}
       </Disclosure>
       <Disclosure label={app.diagnostics.settings} icon="display">
+        {observedSettings.status === 'failure' && <NativeRefreshButton label={app.diagnostics.refreshSettings} onClick={() => dispatch({ type: 'refreshSettings' })} />}
         {observedSettings.status !== 'success' ? <ReadStatus result={observedSettings} failure={app.diagnostics.settingsFailure} /> : <>{observedSettings.value.map(s => {
           const setting = presentObservedSetting(s)
           return <div className="bn-observed-setting" key={s.key}><div><span>{setting.name}</span><span className="bn-value">{setting.value}</span></div><div className="bn-mono bn-setting-detail">{setting.rawDetail}</div></div>

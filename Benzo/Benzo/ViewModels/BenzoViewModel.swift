@@ -83,6 +83,7 @@ final class BenzoViewModel: ObservableObject {
     @Published private(set) var sleepData: DiagnosticState<SleepReadPayload> = .idle
     @Published private(set) var usbDevices: DiagnosticState<[USBDevice]> = .idle
     @Published private(set) var observedSettings: DiagnosticState<[ObservedSetting]> = .idle
+    private(set) var observedSettingsDate: Date?
     private var diagnosticVisitActive = false
     private var diagnosticGeneration = 0
     private var sleepReadGeneration = 0
@@ -481,8 +482,10 @@ final class BenzoViewModel: ObservableObject {
         }
         dependencies.runInBackground { [weak self] in
             let result = await dependencies.readObservedSettings()
+            let readAt = Date()
             dependencies.runOnMain {
                 guard let self, self.diagnosticGeneration == generation else { return }
+                if case .success = result { self.observedSettingsDate = readAt }
                 self.observedSettings = DiagnosticState(result)
             }
         }
@@ -495,6 +498,7 @@ final class BenzoViewModel: ObservableObject {
         sleepReadGeneration += 1
         sleepData = .idle
         usbDevices = .idle
+        observedSettingsDate = nil
         observedSettings = .idle
     }
 

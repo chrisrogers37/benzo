@@ -28,8 +28,11 @@ when you close the panel. **Awake now** shows current requests to delay sleep.
 Expand **Activity details** for the individual processes. **Last change** shows
 the separate record of your power settings.
 
-Open **Power settings** to choose changes. For first-time setup, choose **Review
-power access** on the home screen or in Power settings. The **…** menu includes
+Choose **View current settings**, then **Explore suggestions** and **Preview
+changes** to see the proposed values for each power source. Turning the home
+switch on also starts a review. You can choose **Keep my settings** to leave
+without applying anything. If prompted, approve power access separately, then
+return to the preview to decide whether to apply. The **…** menu includes
 Manage power access, Launch at login, Check for updates and Quit. If a settings
 session or recovery is active, clicking the pill takes you directly to it. A
 countdown keeps running when you close the panel. Reopen it and choose **Cancel
@@ -37,9 +40,10 @@ timer** to stop the countdown.
 
 The current source implements a manual apply-and-restore workflow. Choices are
 editable only when no unresolved session or recovery evidence exists. Apply
-captures the reported per-profile originals before writing exact selected
-settings; applying freezes the selection. Switching Off, choosing **Restore
-Settings**, or quitting attempts to restore those captured values. If everything
+rechecks the proposal and captures the per-profile originals before writing.
+If the readings changed, Benzo asks you to review again. Applying freezes the
+selection. Switching Off, choosing **Restore settings**, or quitting attempts
+to restore the values Benzo changed. If everything
 already matches the selected values, Benzo stays Off because there is nothing to
 restore.
 

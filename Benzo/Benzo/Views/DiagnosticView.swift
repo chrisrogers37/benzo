@@ -5,6 +5,8 @@ struct DiagnosticView: View {
     let sleepAssertions: SleepAssertionsViewModel
     @State private var settingsExpanded = false
     @State private var profiles: ProfileReading?
+    @State private var profileReadFailed = false
+    @State private var settingsRetry = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -71,15 +73,20 @@ struct DiagnosticView: View {
             DisclosureGroup(isExpanded: $settingsExpanded) {
                 if let profiles {
                     ProfileReadings(reading: profiles).padding(.bottom, 14)
-                } else {
+                } else if profileReadFailed {
                     currentSettings.padding(.bottom, 14)
+                } else {
+                    loading.padding(.bottom, 14)
                 }
             } label: { row("Current settings", "slider.horizontal.3") }
-            .task(id: settingsExpanded) {
+            .task(id: settingsExpanded ? settingsRetry : nil) {
+                profileReadFailed = false
                 profiles = settingsExpanded && viewModel.needsRecovery ? viewModel.lockedStartupReading : nil
                 guard settingsExpanded else { return }
                 let reading = try? await viewModel.readProfiles()
-                if !Task.isCancelled { profiles = reading }
+                guard !Task.isCancelled else { return }
+                profiles = reading
+                profileReadFailed = reading == nil
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -179,12 +186,27 @@ struct DiagnosticView: View {
 
     private var currentSettings: some View {
         VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Settings by power source unavailable.")
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button { settingsRetry += 1 } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(PaperButton(.icon))
+                .accessibilityLabel("Refresh settings")
+            }
             switch viewModel.observedSettings {
             case .idle, .loading: loading
             case .failure: Text("Could not read settings.").foregroundColor(BenzoTheme.errorText)
             case .success(let settings):
-                Text(settings.isEmpty ? "No settings reported." : "Read-only · current power source only.")
-                    .font(BenzoTheme.small).foregroundColor(BenzoTheme.textMuted)
+                if settings.isEmpty {
+                    Text("No settings reported.")
+                } else if let date = viewModel.observedSettingsDate {
+                    Text("Earlier reading for the power source in use on \(date.formatted(date: .abbreviated, time: .shortened))")
+                        .font(BenzoTheme.small).foregroundColor(BenzoTheme.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 ForEach(settings) { setting in
                     ReportLine(setting.displayName, setting.displayValue)
                 }

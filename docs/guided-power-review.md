@@ -1,13 +1,12 @@
 # Guided power review
 
-**Native candidate.** The guided preview and read-only comparison are implemented
-locally. A lone, readable backup in an account-owned 0755 folder can be compared
+**0.5.0 candidate.** The native app includes guided preview and read-only
+comparison. A lone, readable backup in an account-owned 0755 folder can be compared
 under **Review earlier settings**. **Keep current settings** returns home without
 granting access, changing files or persisting a recovery decision. Folder repair,
 legacy rule retirement and automatic migration remain outside this version.
-The private e938cdc build still uses the
-existing [recovery and removal rules](../README.md#recovery-and-removal).
-It has no in-app legacy migration. This design adds no new authority.
+The existing [recovery and removal rules](../README.md#recovery-and-removal)
+still apply. Reviewing earlier settings grants no new authority.
 
 ## Start with this Mac
 
