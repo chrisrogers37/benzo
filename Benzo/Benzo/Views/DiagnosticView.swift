@@ -255,6 +255,7 @@ struct EarlierAccessView: View {
             Text("The last check found a file where older Benzo versions granted power access to Mac administrators.")
             Text(BenzoPaths.sudoers).font(BenzoTheme.mono).textSelection(.enabled)
             Text("Ask an administrator to identify this rule and confirm no earlier session or other account still relies on it.")
+            Text("The steps to check and remove it are in Benzo’s README on GitHub, under “Access from earlier versions”.")
             PaperRule()
             Text("Keep your settings and backup").font(BenzoTheme.heading)
             Text("The file’s contents are unverified. Keep the rule and backup in place until reviewed. Changing folder permissions alone won’t unlock Benzo.")

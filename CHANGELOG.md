@@ -14,6 +14,7 @@ All notable changes to Benzo are documented here.
 ### Changed
 - **Night Shift (0.5.0 development)** — Open Diagnostics from the welcome screen without setting up power access. Back shows the latest reported sleep until the panel closes. Active settings and recovery open directly. Power settings and the menu keep setup, updates and login controls within reach.
 - **Website preview** — Explore the new interface with fictional examples of first launch, an unpaired wake, a sleep timer and recovery. The download remains v0.4.0.
+- The README lists what stays on the Mac after uninstalling and how to remove the access that stays, including the permission rule that versions before 0.4.0 installed. The Homebrew cask and the earlier-access screen point there.
 
 ### Fixed
 - **Diagnostics layout and USB reporting** — Panels align for easier reading. Diagnostics detects the supported USB report format, distinguishes a valid empty report from missing or unsupported data, and shows power allocation as reported by macOS.
@@ -50,7 +51,7 @@ All notable changes to Benzo are documented here.
 - **Split-button Sleep Now** — Visible clock icon next to "Sleep Now" replaces the previous hidden ⌘+click gesture for accessing the timer.
 
 ### Changed
-- **Sudoers rule** — Narrowed `/etc/sudoers.d/benzo` from `pmset *` to a specific allowlist of `sleepnow` and `pmset -a <key> [0-9]*` for keys derived from `SleepSetting.allCases`. Validated with `visudo -cf` before install; versioned via `sudoersRuleVersion` in UserDefaults for migration.
+- **Sudoers rule** — Changed `/etc/sudoers.d/benzo` from `pmset *` to the patterns `sleepnow` and `pmset -a <key> [0-9]*`, with keys from `SleepSetting.allCases`. Validated with `visudo -cf` before install; versioned via `sudoersRuleVersion` in UserDefaults for migration. The rule covers every administrator account and stays on the Mac until it is [removed](README.md#access-from-earlier-versions).
 
 ### Security
 - **Direct argv exec for pmset** — `ShellExecutor` now spawns `pmset` directly with argv instead of `/bin/sh -c`, eliminating shell-interpretation attack surface.

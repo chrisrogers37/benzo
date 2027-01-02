@@ -13,4 +13,13 @@ cask "benzo" do
 
   # Removing the app does not prove restoration or safe permission retirement.
   # Preserve the existing grant, original-settings backup and preferences.
+
+  caveats <<~EOS
+    Uninstalling removes only the app. If you set up power access, remove it
+    first: switch Benzo off, then choose
+      Manage Power Access > Advanced > Remove Power Access
+
+    What stays on the Mac otherwise, and how to remove the access:
+      https://github.com/chrisrogers37/benzo/blob/main/README.md#recovery-and-removal
+  EOS
 end

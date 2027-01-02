@@ -70,7 +70,8 @@ approval. It installs a finite, one-shot power command and a rule for that accou
 quit use the retained grant without another administrator prompt. Programs running
 as that account can invoke the same limited commands; this is account-level
 access, not an app-exclusive privilege. The separate legacy-rule observation never
-installs, repairs or retires the old `/private/etc/sudoers.d/benzo` rule.
+installs, repairs or retires the old `/private/etc/sudoers.d/benzo` rule. To remove
+that rule, see [access from earlier versions](#access-from-earlier-versions).
 
 ## Install
 
@@ -81,7 +82,8 @@ The public DMG uses the same bytes as the CI development DMG. No Apple Developer
 membership is needed to build Benzo or use its power controls after setup.
 
 Before replacing an older copy, switch it Off, let it restore settings, and quit.
-Do not run the old and new apps together.
+Do not run the old and new apps together. If that copy is older than 0.4.0, also
+remove the [access it installed](#access-from-earlier-versions).
 
 An ad-hoc build is unnotarized. After a trusted browser download, copy the app to
 Applications. If macOS blocks opening it and you choose to trust that exact copy,
@@ -161,11 +163,108 @@ delete the recognized rule and installed command. The account ownership and
 recovery records remain. Deleting the app alone leaves settings and permissions
 in place.
 
+#### What stays after uninstalling
+
+Moving the app to the Trash or uninstalling the Homebrew cask removes the app
+and nothing else. These stay on the Mac:
+
+| What stays | Where |
+| --- | --- |
+| The power command | `/Library/PrivilegedHelperTools/com.chrisrogers37.benzo-command` |
+| The rule that lets the setup account run it | `/private/etc/sudoers.d/benzo-command` |
+| Account and execution records | `/private/var/db/com.benzo.command` |
+| Recovery records and any earlier backup | `~/Library/Application Support/Benzo` |
+| Preferences | `~/Library/Preferences/com.benzo.app.plist` |
+
+While the command and its rule are there, programs in the setup account can still
+run Benzo’s limited power commands. Choose **Remove Power Access** before you
+uninstall to take both away. The records and preferences grant no access. A rule
+from a version before 0.4.0 stays too; see
+[access from earlier versions](#access-from-earlier-versions).
+
+If the app is already gone, or a rule or backup from an earlier version keeps
+**Remove Power Access** unavailable, an administrator can remove both files in
+Terminal. If it’s unavailable for another reason, switch Benzo off and resolve any
+open recovery first. Benzo needs the command to finish a recovery, and setup may
+refuse to install it again.
+
+First compare the output of `pmset -g custom` with the values you want. Benzo
+changes only `hibernatemode`, `standby`, `autopoweroff`, `powernap`, `tcpkeepalive`,
+`proximitywake` and `womp`. If its settings are still active, switch it off before you
+go on, and install it again in the same account for that if necessary. Then remove the
+files in this order:
+
+```sh
+sudo rm -i /private/etc/sudoers.d/benzo-command
+sudo rm -i /Library/PrivilegedHelperTools/com.chrisrogers37.benzo-command
+sudo visudo -c
+```
+
+The last command should report that the files parsed OK. Remove both files: if only
+one is left, a later setup stops and asks for administrator recovery.
+
+#### Access from earlier versions
+
+Versions before 0.4.0 installed a different rule, `/private/etc/sudoers.d/benzo`.
+It lets any program in any administrator account change power settings and put the
+Mac to sleep without a password. Current versions don’t use this rule and don’t
+remove it. An administrator can check for it and take it away in Terminal. The
+current rule, `benzo-command`, has a similar name and isn’t part of these steps.
+
+1. Check every account that used an earlier version. If that version is running,
+   switch it off, wait until it shows Off without an error, and quit it. If it isn’t
+   running, its settings can still be active, so compare the output of
+   `pmset -g custom` with the values you want. Benzo changed only `hibernatemode`,
+   `standby`, `autopoweroff`, `powernap`, `tcpkeepalive`, `proximitywake` and `womp`.
+   For reference, `~/Library/Application Support/Benzo/original-pmset.json` has the
+   values from before Benzo’s first change. It’s a single reading and doesn’t say which
+   power source it belongs to. If the values are wrong, leave the rule in place and read
+   [recovery records](#recovery-records) first. Once they’re right, move the earlier
+   version to the Trash, because it can install the rule again. It’s named `Benzo.app`;
+   version 0.4.0 is `Benzo Development.app`.
+2. List the folder. If no entry is named exactly `benzo`, there is nothing to remove.
+
+   ```sh
+   sudo ls -l /private/etc/sudoers.d
+   ```
+
+3. Read the rule.
+
+   ```sh
+   sudo cat /private/etc/sudoers.d/benzo
+   ```
+
+   Versions 0.2.0 and 0.2.1 wrote `%admin ALL=(root) NOPASSWD: /usr/bin/pmset` and
+   an empty line. Version 0.3.0 wrote a line that starts with `Cmnd_Alias BENZO_PMSET =`, then
+   `%admin ALL=(root) NOPASSWD: BENZO_PMSET`. If the file says anything else, leave
+   it in place and ask whoever manages the Mac.
+4. Move the rule to your home folder. It has no effect there, and you keep the copy
+   that Benzo asks you to preserve.
+
+   ```sh
+   sudo mv -i /private/etc/sudoers.d/benzo ~/benzo-old-rule.txt
+   ```
+
+5. Check the result. The first command should report that the files parsed OK. The
+   second lists what your account may run. If an entry still names `pmset`, another
+   rule grants it, so ask whoever manages the Mac.
+
+   ```sh
+   sudo visudo -c
+   sudo -l
+   ```
+
+Keep `~/Library/Application Support/Benzo`. If it contains a backup from an earlier
+version, power controls stay locked after the rule is gone.
+
+#### Recovery records
+
 Legacy recovery is administrator-assisted: historical flat originals do not
 establish profile identity, and the app will not infer or adopt those values.
 Review the prior controller and exact affected settings with an administrator;
 preserve the original evidence and existing rule. Rule retirement is a separate
-administrator action after recovery and verification. Removing the app is not
+administrator action after recovery and verification; the steps are under
+[access from earlier versions](#access-from-earlier-versions). Removing the app is not
 verified restoration or permission-rule retirement. The cask preserves the
 backup and existing rule during removal. Do not delete invalid or unreadable
 evidence to reactivate the app. Seek help through
